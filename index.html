@@ -51,6 +51,7 @@ button,input{font:inherit}button{border:0;border-radius:12px;padding:11px 15px;c
 const SERVER_URL = 'wss://watchtogether-0hhl.onrender.com';
 const APP_LINK = 'https://t.me/my_watch_together_bot/smotrim';
 const CATALOG_API = 'https://watchtogether-0hhl.onrender.com/api';
+const $ = id => document.getElementById(id);
 let catalogKind='anime', catalogPage=1, catalogBusy=false, catalogQuery='';
 function catalogEscape(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
 function setCatalogTab(kind){
@@ -90,7 +91,6 @@ $('catalogSearchBtn').onclick=searchCatalog;
 $('catalogSearch').addEventListener('keydown',e=>{if(e.key==='Enter')searchCatalog()});
 $('catalogMore').onclick=()=>{if(!catalogBusy){catalogPage++;loadCatalog(true)}};
 
-const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp;
 if (tg) { tg.ready(); tg.expand(); try { tg.setHeaderColor('#100d1c'); tg.setBackgroundColor('#100d1c'); } catch {} }
 const user = tg?.initDataUnsafe?.user;
