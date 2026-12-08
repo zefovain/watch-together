@@ -8,11 +8,36 @@
 :root{color-scheme:dark;--bg:#100d1c;--panel:#1a1529;--panel2:#211a34;--text:#f7f2ff;--muted:#a99fba;--line:#382b51;--pink:#ff63bd;--violet:#9b7bff;--green:#6fe0b0;--danger:#ff7089;--r:18px}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 12% 0%,#34204d 0,transparent 42%),radial-gradient(ellipse at 90% 30%,#261638 0,transparent 35%),var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 button,input{font:inherit}button{border:0;border-radius:12px;padding:11px 15px;color:#160f25;background:linear-gradient(120deg,var(--pink),#b69aff);font-weight:750;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}.secondary{background:#302644;color:var(--text);border:1px solid var(--line)}.danger{background:#482538;color:#ffdce6;border:1px solid #71364e}.small{padding:8px 11px;font-size:13px}.wrap{max-width:980px;margin:auto;padding:16px;display:grid;gap:14px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{display:flex;align-items:center;gap:11px}.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,var(--pink),var(--violet));display:grid;place-items:center;font-size:23px;box-shadow:0 8px 28px #bd6cff33}.brand h1{font-size:20px;margin:0;letter-spacing:.2px}.brand p{margin:1px 0 0;color:var(--muted);font-size:12px}.status{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}.dot{width:8px;height:8px;border-radius:50%;background:#7d718e}.dot.on{background:var(--green);box-shadow:0 0 12px #6fe0b0}.panel{background:linear-gradient(150deg,#211a33f2,#171324f2);border:1px solid var(--line);border-radius:var(--r);padding:15px;box-shadow:0 12px 35px #0002}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{min-width:0}input{width:100%;background:#100d1d;border:1px solid var(--line);border-radius:11px;color:var(--text);padding:11px 12px;outline:none}input:focus{border-color:var(--violet);box-shadow:0 0 0 3px #9b7bff20}.grow{flex:1}.roomgrid{display:grid;grid-template-columns:1fr 1fr auto auto;gap:8px}.section-title{font-size:14px;font-weight:800;margin:0 0 11px;display:flex;align-items:center;justify-content:space-between}.player-shell{background:#08070d;border:1px solid #45365e;border-radius:15px;overflow:hidden}.player{position:relative;width:100%;aspect-ratio:16/9;background:#08070d;display:grid;place-items:center}.player video,.player iframe{width:100%;height:100%;border:0;object-fit:contain}.placeholder{text-align:center;color:var(--muted);padding:20px}.placeholder .symbol{font-size:42px;margin-bottom:8px}.playerbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px;background:#171222}.playerbar .time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px;margin-left:auto}.seek{width:100%;accent-color:var(--pink)}.media-input{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:12px}.hint{font-size:12px;color:var(--muted);margin:9px 0 0}.layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(250px,.8fr);gap:14px}.side{display:grid;gap:14px;align-content:start}.members{display:flex;flex-wrap:wrap;gap:7px}.member{border:1px solid var(--line);background:#241c35;border-radius:30px;padding:6px 10px;font-size:12px}.member.me{border-color:#a47dff;color:#e5d9ff}.chatlog{height:210px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:2px 3px 8px}.bubble{max-width:92%;background:#2a223b;border-radius:12px 12px 12px 3px;padding:8px 10px;overflow-wrap:anywhere}.bubble.mine{align-self:flex-end;background:#4b3260;border-radius:12px 12px 3px 12px}.bubble b{display:block;color:#e4b7f4;font-size:11px;margin-bottom:2px}.bubble p{margin:0;font-size:13px}.sysmsg{text-align:center;color:var(--muted);font-size:11px}.chat-send{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px}.muted{color:var(--muted)}.hidden{display:none!important}.toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#342642;border:1px solid #6b4c85;padding:10px 15px;border-radius:12px;z-index:10;max-width:90%;font-size:13px;box-shadow:0 10px 30px #0007}.foot{text-align:center;color:#81768f;font-size:11px;padding:4px 10px}.countdown{position:absolute;inset:0;background:#08070ddd;display:grid;place-items:center;font-size:clamp(54px,15vw,100px);font-weight:900;color:var(--pink);z-index:3}.pill{font-size:11px;color:#d9c9ff;background:#38294e;padding:4px 8px;border-radius:30px}
+.catalog-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.catalog-tabs button.active{box-shadow:0 0 0 2px #ff9ad8aa inset}
+.catalog-tools{display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:12px}
+.catalog-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:12px}
+.catalog-card{min-width:0;background:#171222;border:1px solid var(--line);border-radius:13px;overflow:hidden}
+.catalog-card img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;background:#2a223b}
+.catalog-card .catalog-info{padding:9px}
+.catalog-card h3{font-size:13px;line-height:1.35;margin:0 0 5px}
+.catalog-meta{font-size:11px;color:var(--muted);margin-bottom:8px}
+.catalog-card a{display:block;text-align:center;text-decoration:none;font-size:12px;padding:7px;background:#302644;color:var(--text);border-radius:9px}
+.catalog-state{color:var(--muted);font-size:13px;text-align:center;padding:20px}
+@media(max-width:420px){.catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 @media(max-width:700px){.wrap{padding:12px;gap:11px}.layout{grid-template-columns:1fr}.roomgrid{grid-template-columns:1fr 1fr}.roomgrid button{width:100%}.panel{padding:12px}.chatlog{height:170px}.brand h1{font-size:18px}.player{aspect-ratio:16/9}.playerbar button{flex:1}.playerbar .time{width:100%;text-align:right}}
 </style></head>
 <body><main class="wrap">
 <header class="top"><div class="brand"><div class="logo">✦</div><div><h1>WatchTogether</h1><p>Аниме, фильмы и вечера с друзьями</p></div></div><div class="status"><span class="dot" id="dot"></span><span id="status">Не подключено</span></div></header>
 <section class="panel"><div class="section-title">Твоя комната <span class="pill" id="roomLabel">не выбрана</span></div><div class="roomgrid"><input id="nickname" maxlength="20" placeholder="Твоё имя"><input id="room" maxlength="30" placeholder="Код комнаты"><button id="join">Войти</button><button class="secondary" id="invite">Пригласить</button></div><p class="hint">Создай свой код или введи код друга. Отправь приглашение — и смотрите одно видео вместе.</p></section>
+<section class="panel" id="catalog">
+  <div class="section-title">Каталог <span class="pill">Аниме и фильмы</span></div>
+  <div class="catalog-tabs">
+    <button class="active" id="tabAnime" type="button">Аниме</button>
+    <button class="secondary" id="tabMovies" type="button">Фильмы</button>
+  </div>
+  <div class="catalog-tools"><input id="catalogSearch" placeholder="Найти аниме или фильм…"><button id="catalogSearchBtn">Поиск</button></div>
+  <div id="catalogGrid" class="catalog-grid"><div class="catalog-state">Загружаем каталог…</div></div>
+  <div class="row" style="justify-content:center;margin-top:12px"><button class="secondary small" id="catalogMore" type="button">Показать ещё</button></div>
+  <p class="hint">Постеры и описания фильмов предоставляются TMDB. Аниме — Jikan / MyAnimeList. Каталог не предоставляет сами видеофайлы.</p>
+  <p class="hint">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+</section>
 <div class="layout"><div class="maincol">
 <section class="panel"><div class="section-title">Сейчас смотрим <span class="pill" id="mediaKind">ожидание видео</span></div><div class="player-shell"><div class="player" id="player"><div class="placeholder"><div class="symbol">▶</div><b>Здесь будет ваш фильм</b><div class="hint">Вставьте ссылку ниже, чтобы начать просмотр</div></div></div><div class="playerbar"><button class="small" id="play">▶ Play</button><button class="small secondary" id="pause">Ⅱ Пауза</button><button class="small secondary" id="back">−10 сек</button><button class="small secondary" id="forward">+10 сек</button><span class="time" id="time">00:00 / 00:00</span></div><div style="padding:0 12px 10px;background:#171222"><input class="seek" id="seek" type="range" min="0" max="1000" value="0"></div></div>
 <div class="media-input"><input id="mediaUrl" placeholder="Ссылка на YouTube или прямой MP4 / HLS"><button id="loadMedia">Загрузить</button></div><p class="hint">Работают YouTube и прямые HTTPS-ссылки на MP4, WebM или HLS (.m3u8). Файл из памяти телефона виден только на этом устройстве — для общего просмотра нужна доступная всем ссылка.</p>
@@ -25,6 +50,46 @@ button,input{font:inherit}button{border:0;border-radius:12px;padding:11px 15px;c
 // После деплоя Render вставь сюда адрес своего WebSocket-сервера.
 const SERVER_URL = 'wss://watchtogether-0hhl.onrender.com';
 const APP_LINK = 'https://t.me/my_watch_together_bot/smotrim';
+const CATALOG_API = 'https://watchtogether-0hhl.onrender.com/api';
+let catalogKind='anime', catalogPage=1, catalogBusy=false, catalogQuery='';
+function catalogEscape(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
+function setCatalogTab(kind){
+  catalogKind=kind;catalogPage=1;
+  $('tabAnime').classList.toggle('active',kind==='anime');$('tabAnime').classList.toggle('secondary',kind!=='anime');
+  $('tabMovies').classList.toggle('active',kind==='movies');$('tabMovies').classList.toggle('secondary',kind!=='movies');
+  $('catalogGrid').innerHTML='<div class="catalog-state">Загружаем…</div>';
+  loadCatalog(false);
+}
+async function loadCatalog(append=false){
+  if(catalogBusy)return;catalogBusy=true;
+  const grid=$('catalogGrid');if(!append)grid.innerHTML='<div class="catalog-state">Загружаем каталог…</div>';
+  const endpoint=catalogKind==='movies'?'/movies':'/anime';
+  const params=new URLSearchParams({page:String(catalogPage)});if(catalogQuery)params.set('q',catalogQuery);
+  try{
+    const response=await fetch(CATALOG_API+endpoint+'?'+params.toString());
+    const data=await response.json();if(!response.ok)throw new Error(data.error||'Ошибка загрузки каталога');
+    const items=data.results||[];
+    if(!append)grid.innerHTML='';
+    if(!items.length&&!append)grid.innerHTML='<div class="catalog-state">Ничего не найдено. Попробуй другое название.</div>';
+    for(const item of items){
+      const title=catalogEscape(item.title||'Без названия');
+      const poster=item.poster||'';
+      const meta=[item.year||'',item.rating?'★ '+Number(item.rating).toFixed(1):''].filter(Boolean).join(' · ');
+      const href=catalogKind==='movies'?'https://www.themoviedb.org/movie/'+encodeURIComponent(item.id):item.url||'https://myanimelist.net/anime/'+encodeURIComponent(item.id);
+      const card=document.createElement('article');card.className='catalog-card';
+      card.innerHTML='<img loading="lazy" alt="" src="'+catalogEscape(poster)+'" onerror="this.style.visibility=\'hidden\'"><div class="catalog-info"><h3>'+title+'</h3><div class="catalog-meta">'+catalogEscape(meta||'')+'</div><a href="'+catalogEscape(href)+'" target="_blank" rel="noopener noreferrer">Подробнее</a></div>';
+      grid.append(card);
+    }
+    $('catalogMore').classList.toggle('hidden',catalogPage>=Number(data.total_pages||1)||items.length===0);
+  }catch(error){if(!append)grid.innerHTML='<div class="catalog-state">'+catalogEscape(error.message||'Не удалось загрузить каталог')+'</div>';else toast(error.message||'Ошибка каталога')}
+  finally{catalogBusy=false}
+}
+function searchCatalog(){catalogQuery=$('catalogSearch').value.trim();catalogPage=1;loadCatalog(false)}
+$('tabAnime').onclick=()=>setCatalogTab('anime');$('tabMovies').onclick=()=>setCatalogTab('movies');
+$('catalogSearchBtn').onclick=searchCatalog;
+$('catalogSearch').addEventListener('keydown',e=>{if(e.key==='Enter')searchCatalog()});
+$('catalogMore').onclick=()=>{if(!catalogBusy){catalogPage++;loadCatalog(true)}};
+
 const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp;
 if (tg) { tg.ready(); tg.expand(); try { tg.setHeaderColor('#100d1c'); tg.setBackgroundColor('#100d1c'); } catch {} }
@@ -70,5 +135,6 @@ $('send').onclick=sendChat;$('message').addEventListener('keydown',e=>{if(e.key=
 $('play').onclick=()=>{if(!media)return toast('Сначала загрузите видео');if(media.kind==='youtube'&&player&&ytReady)player.playVideo();else $('video')?.play().catch(()=>toast('Нажмите Play ещё раз'))};$('pause').onclick=()=>{pauseAllLocal();sendPlayback(true)};$('back').onclick=()=>seekBy(-10);$('forward').onclick=()=>seekBy(10);function seekBy(delta){if(!media)return;const s=readPlayback();s.time=Math.max(0,s.time+delta);applyPlayback(s);send('playback',s)}
 $('seek').addEventListener('input',()=>{seekDragging=true});$('seek').addEventListener('change',()=>{seekDragging=false;if(!duration)return;const s=readPlayback();s.time=duration*Number($('seek').value)/1000;applyPlayback(s);send('playback',s)});
 setInterval(()=>{if(media)updateTime();if(isConnected())send('ping',{})},1000);
+setCatalogTab('anime');
 if(startParam&&tg)join();
 </script></body></html>
