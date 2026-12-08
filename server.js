@@ -70,7 +70,7 @@ const server = http.createServer(async (req, res) => {
           year: x.year || (x.aired?.from || '').slice(0, 4), rating: x.score || 0,
           episodes: x.episodes || null, url: x.url || ''
         })) });
-    } catch { return json(502, { error: 'Не удалось загрузить аниме. Попробуйте ещё раз.' }); }
+    } catch (error) { console.error('Anime API error:', error); return json(502, { error: 'Не удалось загрузить аниме. Попробуйте ещё раз.', details: String(error?.message || error) }); }
   }
   res.writeHead(404); res.end('Not found');
 });
