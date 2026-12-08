@@ -56,7 +56,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const page = Math.max(1, Math.min(20, Number(url.searchParams.get('page')) || 1));
       const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
-      const upstream = new URL(q ? 'https://api.jikan.moe/v4/anime' : 'https://api.jikan.moe/v4/top/anime');
+      const upstream = new URL(q ? 'https://api.tenrai.org/v1/anime' : 'https://api.tenrai.org/v1/top/anime');
       upstream.searchParams.set('page', String(page));
       upstream.searchParams.set('limit', '20');
       if (q) upstream.searchParams.set('q', q);
