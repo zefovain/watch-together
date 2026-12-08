@@ -5,6 +5,8 @@ const crypto = require('crypto');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const PORT = Number(process.env.PORT || 8080);
+const TMDB_API_KEY = process.env.TMDB_API_KEY || '';
+const PUBLIC_ORIGIN = 'https://zefovain.github.io';
 const BOT_TOKEN = process.env.BOT_TOKEN || '';
 const REQUIRE_TELEGRAM_AUTH = String(process.env.REQUIRE_TELEGRAM_AUTH || 'false').toLowerCase() === 'true';
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
@@ -12,10 +14,63 @@ const MAX_ROOMS = Number(process.env.MAX_ROOMS || 1000);
 const MAX_USERS_PER_ROOM = Number(process.env.MAX_USERS_PER_ROOM || 30);
 const rooms = new Map();
 
-const server = http.createServer((req, res) => {
-  if (req.url === '/health' || req.url === '/') {
-    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-    return res.end(JSON.stringify({ ok: true, service: 'watchtogether', rooms: rooms.size }));
+const server = http.createServer(async (req, res) => {
+  const origin = req.headers.origin || '';
+  if (origin === PUBLIC_ORIGIN) {
+    res.setHeader('Access-Control-Allow-Origin', PUBLIC_ORIGIN);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+  const url = new URL(req.url, 'http://localhost');
+  const json = (status, data) => {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300' });
+    res.end(JSON.stringify(data));
+  };
+  if (url.pathname === '/health' || url.pathname === '/') {
+    return json(200, { ok: true, service: 'watchtogether', rooms: rooms.size, catalog: true });
+  }
+  if (req.method === 'GET' && url.pathname === '/api/movies') {
+    if (!TMDB_API_KEY) return json(503, { error: 'Каталог фильмов временно недоступен: не настроен TMDB_API_KEY' });
+    try {
+      const page = Math.max(1, Math.min(20, Number(url.searchParams.get('page')) || 1));
+      const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+      const endpoint = q ? 'search/movie' : 'movie/popular';
+      const upstream = new URL('https://api.themoviedb.org/3/' + endpoint);
+      upstream.searchParams.set('api_key', TMDB_API_KEY);
+      upstream.searchParams.set('language', 'ru-RU');
+      upstream.searchParams.set('page', String(page));
+      if (q) upstream.searchParams.set('query', q);
+      const response = await fetch(upstream, { signal: AbortSignal.timeout(10000) });
+      if (!response.ok) return json(502, { error: 'TMDB временно не отвечает' });
+      const data = await response.json();
+      return json(200, { page: data.page, total_pages: data.total_pages, results: (data.results || []).map(x => ({
+        id: x.id, title: x.title || x.original_title || '', overview: x.overview || '',
+        poster: x.poster_path ? 'https://image.tmdb.org/t/p/w500' + x.poster_path : '',
+        year: (x.release_date || '').slice(0, 4), rating: x.vote_average || 0
+      })) });
+    } catch { return json(502, { error: 'Не удалось загрузить фильмы. Попробуйте ещё раз.' }); }
+  }
+  if (req.method === 'GET' && url.pathname === '/api/anime') {
+    try {
+      const page = Math.max(1, Math.min(20, Number(url.searchParams.get('page')) || 1));
+      const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+      const upstream = new URL(q ? 'https://api.jikan.moe/v4/anime' : 'https://api.jikan.moe/v4/top/anime');
+      upstream.searchParams.set('page', String(page));
+      upstream.searchParams.set('limit', '20');
+      if (q) upstream.searchParams.set('q', q);
+      const response = await fetch(upstream, { signal: AbortSignal.timeout(12000) });
+      if (!response.ok) return json(502, { error: 'Каталог аниме временно не отвечает. Попробуйте позже.' });
+      const data = await response.json();
+      return json(200, { page: data.pagination?.current_page || page, total_pages: data.pagination?.last_visible_page || 1,
+        results: (data.data || []).map(x => ({
+          id: x.mal_id, title: x.title || '', overview: x.synopsis || '',
+          poster: x.images?.jpg?.large_image_url || x.images?.jpg?.image_url || '',
+          year: x.year || (x.aired?.from || '').slice(0, 4), rating: x.score || 0,
+          episodes: x.episodes || null, url: x.url || ''
+        })) });
+    } catch { return json(502, { error: 'Не удалось загрузить аниме. Попробуйте ещё раз.' }); }
   }
   res.writeHead(404); res.end('Not found');
 });
