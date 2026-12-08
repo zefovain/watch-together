@@ -13,6 +13,36 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(x => 
 const MAX_ROOMS = Number(process.env.MAX_ROOMS || 1000);
 const MAX_USERS_PER_ROOM = Number(process.env.MAX_USERS_PER_ROOM || 30);
 const rooms = new Map();
+const animeRussianTitleCache = new Map();
+async function russianAnimeTitle(anime) {
+  const sourceTitle = String(anime.title_english || anime.title || '').trim();
+  if (!sourceTitle) return '';
+  const cacheKey = String(anime.mal_id || sourceTitle);
+  if (animeRussianTitleCache.has(cacheKey)) return animeRussianTitleCache.get(cacheKey);
+  try {
+    const lookup = new URL('https://shikimori.one/api/animes');
+    lookup.searchParams.set('search', sourceTitle);
+    lookup.searchParams.set('limit', '5');
+    const response = await fetch(lookup, {
+      headers: { 'User-Agent': 'WatchTogether/1.0 (anime title localization)' },
+      signal: AbortSignal.timeout(6000)
+    });
+    if (!response.ok) return sourceTitle;
+    const matches = await response.json();
+    const normalized = value => String(value || '').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+    const expected = normalized(sourceTitle);
+    const match = (Array.isArray(matches) ? matches : []).find(item =>
+      [item.name, item.english, ...(item.synonyms || [])].some(value => normalized(value) === expected)
+    );
+    const title = match?.russian || sourceTitle;
+    animeRussianTitleCache.set(cacheKey, title);
+    if (animeRussianTitleCache.size > 1000) animeRussianTitleCache.delete(animeRussianTitleCache.keys().next().value);
+    return title;
+  } catch {
+    return sourceTitle;
+  }
+}
+
 
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin || '';
@@ -63,13 +93,16 @@ const server = http.createServer(async (req, res) => {
       const response = await fetch(upstream, { signal: AbortSignal.timeout(12000) });
       if (!response.ok) return json(502, { error: 'Каталог аниме временно не отвечает. Попробуйте позже.' });
       const data = await response.json();
+      const animeItems = data.data || [];
+      const localizedItems = await Promise.all(animeItems.map(async x => ({
+        id: x.mal_id, title: await russianAnimeTitle(x), originalTitle: x.title || '',
+        overview: x.synopsis || '',
+        poster: x.images?.jpg?.large_image_url || x.images?.jpg?.image_url || '',
+        year: x.year || (x.aired?.from || '').slice(0, 4), rating: x.score || 0,
+        episodes: x.episodes || null, url: x.url || ''
+      })));
       return json(200, { page: data.pagination?.current_page || page, total_pages: data.pagination?.last_visible_page || 1,
-        results: (data.data || []).map(x => ({
-          id: x.mal_id, title: x.title || '', overview: x.synopsis || '',
-          poster: x.images?.jpg?.large_image_url || x.images?.jpg?.image_url || '',
-          year: x.year || (x.aired?.from || '').slice(0, 4), rating: x.score || 0,
-          episodes: x.episodes || null, url: x.url || ''
-        })) });
+        results: localizedItems });
     } catch (error) { console.error('Anime API error:', error); return json(502, { error: 'Не удалось загрузить аниме. Попробуйте ещё раз.', details: String(error?.message || error) }); }
   }
   const animeEpisodesMatch = req.method === 'GET' && url.pathname.match(/^\/api\/anime\/(\d+)\/episodes$/);
