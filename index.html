@@ -19,6 +19,14 @@ button,input{font:inherit}button{border:0;border-radius:12px;padding:11px 15px;c
 .catalog-meta{font-size:11px;color:var(--muted);margin-bottom:8px}
 .catalog-card a{display:block;text-align:center;text-decoration:none;font-size:12px;padding:7px;background:#302644;color:var(--text);border-radius:9px}
 .catalog-state{color:var(--muted);font-size:13px;text-align:center;padding:20px}
+.catalog-detail{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;margin-top:14px;padding:14px;background:#171222;border:1px solid var(--line);border-radius:14px}
+.catalog-detail img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:9px}
+.catalog-detail h2{font-size:18px;margin:0 0 7px}
+.catalog-detail p{font-size:13px;color:var(--muted);margin:7px 0}
+.episode-list{grid-column:1/-1;display:grid;gap:7px}
+.episode-item{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#241c35;border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:13px}
+@media(max-width:480px){.catalog-detail{grid-template-columns:90px minmax(0,1fr);gap:10px}}
+
 @media(max-width:420px){.catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 @media(max-width:700px){.wrap{padding:12px;gap:11px}.layout{grid-template-columns:1fr}.roomgrid{grid-template-columns:1fr 1fr}.roomgrid button{width:100%}.panel{padding:12px}.chatlog{height:170px}.brand h1{font-size:18px}.player{aspect-ratio:16/9}.playerbar button{flex:1}.playerbar .time{width:100%;text-align:right}}
@@ -34,6 +42,7 @@ button,input{font:inherit}button{border:0;border-radius:12px;padding:11px 15px;c
   </div>
   <div class="catalog-tools"><input id="catalogSearch" placeholder="Найти аниме или фильм…"><button id="catalogSearchBtn">Поиск</button></div>
   <div id="catalogGrid" class="catalog-grid"><div class="catalog-state">Загружаем каталог…</div></div>
+  <section id="catalogDetail" class="catalog-detail hidden" aria-live="polite"></section>
   <div class="row" style="justify-content:center;margin-top:12px"><button class="secondary small" id="catalogMore" type="button">Показать ещё</button></div>
   <p class="hint">Постеры и описания фильмов предоставляются TMDB. Аниме — Jikan / MyAnimeList. Каталог не предоставляет сами видеофайлы.</p>
   <p class="hint">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
@@ -78,7 +87,8 @@ async function loadCatalog(append=false){
       const meta=[item.year||'',item.rating?'★ '+Number(item.rating).toFixed(1):''].filter(Boolean).join(' · ');
       const href=catalogKind==='movies'?'https://www.themoviedb.org/movie/'+encodeURIComponent(item.id):item.url||'https://myanimelist.net/anime/'+encodeURIComponent(item.id);
       const card=document.createElement('article');card.className='catalog-card';
-      card.innerHTML='<img loading="lazy" alt="" src="'+catalogEscape(poster)+'" onerror="this.style.visibility=\'hidden\'"><div class="catalog-info"><h3>'+title+'</h3><div class="catalog-meta">'+catalogEscape(meta||'')+'</div><a href="'+catalogEscape(href)+'" target="_blank" rel="noopener noreferrer">Подробнее</a></div>';
+      card.innerHTML='<img loading="lazy" alt="" src="'+catalogEscape(poster)+'" onerror="this.style.visibility=\\'hidden\\'"><div class="catalog-info"><h3>'+title+'</h3><div class="catalog-meta">'+catalogEscape(meta||'')+'</div>'+(catalogKind==='anime'?'<button class="small catalog-open" type="button">Подробнее</button>':'<a href="'+catalogEscape(href)+'" target="_blank" rel="noopener noreferrer">Подробнее</a>')+'</div>';
+      if(catalogKind==='anime')card.querySelector('.catalog-open').onclick=()=>openAnimeDetail(item);
       grid.append(card);
     }
     $('catalogMore').classList.toggle('hidden',catalogPage>=Number(data.total_pages||1)||items.length===0);
@@ -86,6 +96,28 @@ async function loadCatalog(append=false){
   finally{catalogBusy=false}
 }
 function searchCatalog(){catalogQuery=$('catalogSearch').value.trim();catalogPage=1;loadCatalog(false)}
+async function openAnimeDetail(item){
+  const panel=$('catalogDetail');
+  panel.classList.remove('hidden');
+  panel.innerHTML='<div class="catalog-state">Загружаем информацию и серии…</div>';
+  panel.scrollIntoView({behavior:'smooth',block:'start'});
+  try{
+    const response=await fetch(CATALOG_API+'/anime/'+encodeURIComponent(item.id)+'/episodes?page=1');
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||'Не удалось загрузить серии');
+    const episodes=data.results||[];
+    const poster=item.poster||'';
+    const title=catalogEscape(item.title||'Аниме');
+    const description=catalogEscape(item.overview||'Описание отсутствует.');
+    const meta=[item.year||'',item.rating?'★ '+Number(item.rating).toFixed(1):'',item.episodes?item.episodes+' сер.':''].filter(Boolean).join(' · ');
+    panel.innerHTML='<img src="'+catalogEscape(poster)+'" alt="" onerror="this.style.visibility=\\'hidden\\'"><div><h2>'+title+'</h2><p>'+catalogEscape(meta)+'</p><p>'+description+'</p><button class="secondary small" id="closeAnimeDetail" type="button">Назад к каталогу</button></div><div class="episode-list"><b>Список серий</b>'+(episodes.length?episodes.map(ep=>'<div class="episode-item"><span>Серия '+Number(ep.number||ep.id||0)+(ep.title?' — '+catalogEscape(ep.title):'')+(ep.filler?' · филлер':'')+(ep.recap?' · повтор':'')+'</span><span class="muted">'+(ep.aired?catalogEscape(String(ep.aired).slice(0,10)):'')+'</span></div>').join(''):'<p>Список серий пока недоступен для этого тайтла.</p>')+'</div>';
+    $('closeAnimeDetail').onclick=()=>{panel.classList.add('hidden');$('catalogGrid').scrollIntoView({behavior:'smooth',block:'start'})};
+  }catch(error){
+    panel.innerHTML='<div class="catalog-state">'+catalogEscape(error.message||'Ошибка загрузки серий')+'</div><button class="secondary small" id="closeAnimeDetail" type="button">Закрыть</button>';
+    $('closeAnimeDetail').onclick=()=>panel.classList.add('hidden');
+  }
+}
+
 $('tabAnime').onclick=()=>setCatalogTab('anime');$('tabMovies').onclick=()=>setCatalogTab('movies');
 $('catalogSearchBtn').onclick=searchCatalog;
 $('catalogSearch').addEventListener('keydown',e=>{if(e.key==='Enter')searchCatalog()});
