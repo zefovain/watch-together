@@ -2,7 +2,6 @@ services:
   - type: web
     name: watchtogether-server
     runtime: node
-    rootDir: server
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /health
