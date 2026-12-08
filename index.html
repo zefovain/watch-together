@@ -87,7 +87,7 @@ async function loadCatalog(append=false){
       const meta=[item.year||'',item.rating?'★ '+Number(item.rating).toFixed(1):''].filter(Boolean).join(' · ');
       const href=catalogKind==='movies'?'https://www.themoviedb.org/movie/'+encodeURIComponent(item.id):item.url||'https://myanimelist.net/anime/'+encodeURIComponent(item.id);
       const card=document.createElement('article');card.className='catalog-card';
-      card.innerHTML='<img loading="lazy" alt="" src="'+catalogEscape(poster)+'" onerror="this.style.visibility=\\'hidden\\'"><div class="catalog-info"><h3>'+title+'</h3><div class="catalog-meta">'+catalogEscape(meta||'')+'</div>'+(catalogKind==='anime'?'<button class="small catalog-open" type="button">Подробнее</button>':'<a href="'+catalogEscape(href)+'" target="_blank" rel="noopener noreferrer">Подробнее</a>')+'</div>';
+      card.innerHTML='<img loading="lazy" alt="" src="'+catalogEscape(poster)+'" onerror="this.style.visibility=\'hidden\'"><div class="catalog-info"><h3>'+title+'</h3><div class="catalog-meta">'+catalogEscape(meta||'')+'</div>'+(catalogKind==='anime'?'<button class="small catalog-open" type="button">Подробнее</button>':'<a href="'+catalogEscape(href)+'" target="_blank" rel="noopener noreferrer">Подробнее</a>')+'</div>';
       if(catalogKind==='anime')card.querySelector('.catalog-open').onclick=()=>openAnimeDetail(item);
       grid.append(card);
     }
@@ -110,7 +110,7 @@ async function openAnimeDetail(item){
     const title=catalogEscape(item.title||'Аниме');
     const description=catalogEscape(item.overview||'Описание отсутствует.');
     const meta=[item.year||'',item.rating?'★ '+Number(item.rating).toFixed(1):'',item.episodes?item.episodes+' сер.':''].filter(Boolean).join(' · ');
-    panel.innerHTML='<img src="'+catalogEscape(poster)+'" alt="" onerror="this.style.visibility=\\'hidden\\'"><div><h2>'+title+'</h2><p>'+catalogEscape(meta)+'</p><p>'+description+'</p><button class="secondary small" id="closeAnimeDetail" type="button">Назад к каталогу</button></div><div class="episode-list"><b>Список серий</b>'+(episodes.length?episodes.map(ep=>'<div class="episode-item"><span>Серия '+Number(ep.number||ep.id||0)+(ep.title?' — '+catalogEscape(ep.title):'')+(ep.filler?' · филлер':'')+(ep.recap?' · повтор':'')+'</span><span class="muted">'+(ep.aired?catalogEscape(String(ep.aired).slice(0,10)):'')+'</span></div>').join(''):'<p>Список серий пока недоступен для этого тайтла.</p>')+'</div>';
+    panel.innerHTML='<img src="'+catalogEscape(poster)+'" alt="" onerror="this.style.visibility=\'hidden\'"><div><h2>'+title+'</h2><p>'+catalogEscape(meta)+'</p><p>'+description+'</p><button class="secondary small" id="closeAnimeDetail" type="button">Назад к каталогу</button></div><div class="episode-list"><b>Список серий</b>'+(episodes.length?episodes.map(ep=>'<div class="episode-item"><span>Серия '+Number(ep.number||ep.id||0)+(ep.title?' — '+catalogEscape(ep.title):'')+(ep.filler?' · филлер':'')+(ep.recap?' · повтор':'')+'</span><span class="muted">'+(ep.aired?catalogEscape(String(ep.aired).slice(0,10)):'')+'</span></div>').join(''):'<p>Список серий пока недоступен для этого тайтла.</p>')+'</div>';
     $('closeAnimeDetail').onclick=()=>{panel.classList.add('hidden');$('catalogGrid').scrollIntoView({behavior:'smooth',block:'start'})};
   }catch(error){
     panel.innerHTML='<div class="catalog-state">'+catalogEscape(error.message||'Ошибка загрузки серий')+'</div><button class="secondary small" id="closeAnimeDetail" type="button">Закрыть</button>';
