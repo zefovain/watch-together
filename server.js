@@ -188,7 +188,7 @@ const server = http.createServer(async (req, res) => {
       return json(200, {
         page: data.pagination?.current_page || page,
         total_pages: data.pagination?.last_visible_page || 1,
-        results: (data.data || []).map(x => ({
+        results: await Promise.all((data.data || []).map(async x => ({
           id: x.mal_id,
           number: x.mal_id,
           title: await translateAnimeText(x.title || x.title_japanese || ''),
@@ -198,7 +198,7 @@ const server = http.createServer(async (req, res) => {
           filler: !!x.filler,
           recap: !!x.recap,
           score: x.score || 0
-        }))
+        })))
       });
     } catch (error) {
       console.error('Anime episodes API error:', error);
