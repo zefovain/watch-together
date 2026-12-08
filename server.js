@@ -15,34 +15,41 @@ const MAX_USERS_PER_ROOM = Number(process.env.MAX_USERS_PER_ROOM || 30);
 const rooms = new Map();
 const animeRussianTitleCache = new Map();
 async function russianAnimeTitle(anime) {
-  const sourceTitle = String(anime.title_english || anime.title || '').trim();
-  if (!sourceTitle) return '';
-  const cacheKey = String(anime.mal_id || sourceTitle);
+  const sourceTitles = [...new Set([anime.title_english, anime.title].map(value => String(value || '').trim()).filter(Boolean))];
+  if (!sourceTitles.length) return '';
+  const cacheKey = String(anime.mal_id || sourceTitles[0]);
   if (animeRussianTitleCache.has(cacheKey)) return animeRussianTitleCache.get(cacheKey);
+  const normalized = value => String(value || '').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
   try {
-    const lookup = new URL('https://shikimori.one/api/animes');
-    lookup.searchParams.set('search', sourceTitle);
-    lookup.searchParams.set('limit', '5');
-    const response = await fetch(lookup, {
-      headers: { 'User-Agent': 'WatchTogether/1.0 (anime title localization)' },
-      signal: AbortSignal.timeout(6000)
-    });
-    if (!response.ok) return sourceTitle;
-    const matches = await response.json();
-    const normalized = value => String(value || '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    const expected = normalized(sourceTitle);
-    const match = (Array.isArray(matches) ? matches : []).find(item =>
-      [item.name, item.english, ...(item.synonyms || [])].some(value => normalized(value) === expected)
-    );
-    const title = match?.russian || sourceTitle;
-    animeRussianTitleCache.set(cacheKey, title);
-    if (animeRussianTitleCache.size > 1000) animeRussianTitleCache.delete(animeRussianTitleCache.keys().next().value);
-    return title;
-  } catch {
-    return sourceTitle;
+    for (const sourceTitle of sourceTitles) {
+      const lookup = new URL('https://shikimori.one/api/animes');
+      lookup.searchParams.set('search', sourceTitle);
+      lookup.searchParams.set('limit', '10');
+      const response = await fetch(lookup, {
+        headers: { 'User-Agent': 'WatchTogether/1.0 (anime title localization)' },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!response.ok) continue;
+      const matches = await response.json();
+      const items = Array.isArray(matches) ? matches : [];
+      const expected = normalized(sourceTitle);
+      const match = items.find(item =>
+        Number(item.myanimelist_id || item.mal_id || 0) === Number(anime.mal_id) ||
+        [item.name, item.english, ...(item.synonyms || [])].some(value => normalized(value) === expected)
+      );
+      if (match?.russian) {
+        animeRussianTitleCache.set(cacheKey, match.russian);
+        if (animeRussianTitleCache.size > 1000) animeRussianTitleCache.delete(animeRussianTitleCache.keys().next().value);
+        return match.russian;
+      }
+    }
+  } catch (error) {
+    console.warn('Anime title localization failed:', error?.message || error);
   }
+  const fallback = sourceTitles[0];
+  animeRussianTitleCache.set(cacheKey, fallback);
+  return fallback;
 }
-
 
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin || '';
