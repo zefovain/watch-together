@@ -216,19 +216,45 @@ const server = http.createServer(async (req, res) => {
       if (!response.ok) return json(502, { error: 'Не удалось загрузить список серий. Попробуйте позже.' });
       const data = await response.json();
 
-      // Prefer episode titles maintained by Shikimori in Russian.
-      // MAL and Shikimori IDs match for many titles (including Frieren).
+      // Resolve the MyAnimeList ID to the separate Shikimori ID first.
+      // These IDs are not interchangeable.
       let shikimoriEpisodes = [];
       try {
-        const shikiUrl = new URL('https://shikimori.one/api/animes/' + encodeURIComponent(animeId) + '/episodes');
-        shikiUrl.searchParams.set('limit', '100');
-        const shikiResponse = await fetch(shikiUrl, {
-          headers: { 'User-Agent': 'WatchTogether/1.0 (episode localization)' },
-          signal: AbortSignal.timeout(8000)
-        });
-        if (shikiResponse.ok) {
-          const shikiData = await shikiResponse.json();
-          shikimoriEpisodes = Array.isArray(shikiData) ? shikiData : [];
+        const malUrl = new URL('https://api.jikan.moe/v4/anime/' + encodeURIComponent(animeId) + '/full');
+        const malResponse = await fetch(malUrl, { signal: AbortSignal.timeout(8000) });
+        if (malResponse.ok) {
+          const malData = await malResponse.json();
+          const animeInfo = malData?.data || {};
+          const searchTerms = [...new Set([animeInfo.title_english, animeInfo.title, ...(animeInfo.title_synonyms || [])]
+            .map(value => String(value || '').trim()).filter(Boolean))];
+          for (const term of searchTerms) {
+            const searchUrl = new URL('https://shikimori.one/api/animes');
+            searchUrl.searchParams.set('search', term);
+            searchUrl.searchParams.set('limit', '20');
+            searchUrl.searchParams.set('locale', 'ru');
+            const searchResponse = await fetch(searchUrl, {
+              headers: { 'User-Agent': 'WatchTogether/1.0 (episode localization)' },
+              signal: AbortSignal.timeout(8000)
+            });
+            if (!searchResponse.ok) continue;
+            const matches = await searchResponse.json();
+            const selected = (Array.isArray(matches) ? matches : []).find(item =>
+              Number(item?.myanimelist_id || 0) === Number(animeId)
+            );
+            if (!selected?.id) continue;
+
+            const shikiUrl = new URL('https://shikimori.one/api/animes/' + encodeURIComponent(selected.id) + '/episodes');
+            shikiUrl.searchParams.set('limit', '100');
+            const shikiResponse = await fetch(shikiUrl, {
+              headers: { 'User-Agent': 'WatchTogether/1.0 (episode localization)' },
+              signal: AbortSignal.timeout(8000)
+            });
+            if (shikiResponse.ok) {
+              const shikiData = await shikiResponse.json();
+              shikimoriEpisodes = Array.isArray(shikiData) ? shikiData : [];
+            }
+            if (shikimoriEpisodes.length) break;
+          }
         }
       } catch (error) {
         console.warn('Shikimori episode lookup failed:', error?.message || error);
