@@ -94,13 +94,22 @@ const server = http.createServer(async (req, res) => {
       if (!response.ok) return json(502, { error: 'Каталог аниме временно не отвечает. Попробуйте позже.' });
       const data = await response.json();
       const animeItems = data.data || [];
-      const localizedItems = await Promise.all(animeItems.map(async x => ({
-        id: x.mal_id, title: await russianAnimeTitle(x), originalTitle: x.title || '',
-        overview: x.synopsis || '',
-        poster: x.images?.jpg?.large_image_url || x.images?.jpg?.image_url || '',
-        year: x.year || (x.aired?.from || '').slice(0, 4), rating: x.score || 0,
-        episodes: x.episodes || null, url: x.url || ''
-      })));
+      const localizedItems = new Array(animeItems.length);
+      let animeIndex = 0;
+      const localizeWorker = async () => {
+        while (animeIndex < animeItems.length) {
+          const index = animeIndex++;
+          const x = animeItems[index];
+          localizedItems[index] = {
+            id: x.mal_id, title: await russianAnimeTitle(x), originalTitle: x.title || '',
+            overview: x.synopsis || '',
+            poster: x.images?.jpg?.large_image_url || x.images?.jpg?.image_url || '',
+            year: x.year || (x.aired?.from || '').slice(0, 4), rating: x.score || 0,
+            episodes: x.episodes || null, url: x.url || ''
+          };
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, animeItems.length) }, localizeWorker));
       return json(200, { page: data.pagination?.current_page || page, total_pages: data.pagination?.last_visible_page || 1,
         results: localizedItems });
     } catch (error) { console.error('Anime API error:', error); return json(502, { error: 'Не удалось загрузить аниме. Попробуйте ещё раз.', details: String(error?.message || error) }); }
