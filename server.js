@@ -98,7 +98,8 @@ async function russianAnimeMetadata(anime) {
       console.warn('Anime metadata lookup failed:', error?.message || error);
     }
   }
-  if (!metadata.overview && anime.synopsis) metadata.overview = await translateAnimeText(anime.synopsis);
+  if (metadata.overview) metadata.overview = await translateAnimeText(metadata.overview);
+  else if (anime.synopsis) metadata.overview = await translateAnimeText(anime.synopsis);
   animeRussianTitleCache.set(cacheKey, metadata);
   if (animeRussianTitleCache.size > 1000) animeRussianTitleCache.delete(animeRussianTitleCache.keys().next().value);
   return metadata;
