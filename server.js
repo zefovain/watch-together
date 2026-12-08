@@ -72,6 +72,35 @@ const server = http.createServer(async (req, res) => {
         })) });
     } catch (error) { console.error('Anime API error:', error); return json(502, { error: 'Не удалось загрузить аниме. Попробуйте ещё раз.', details: String(error?.message || error) }); }
   }
+  const animeEpisodesMatch = req.method === 'GET' && url.pathname.match(/^\/api\/anime\/(\d+)\/episodes$/);
+  if (animeEpisodesMatch) {
+    try {
+      const animeId = animeEpisodesMatch[1];
+      const page = Math.max(1, Math.min(20000, Number(url.searchParams.get('page')) || 1));
+      const upstream = new URL('https://api.tenrai.org/v1/anime/' + animeId + '/episodes');
+      upstream.searchParams.set('page', String(page));
+      const response = await fetch(upstream, { signal: AbortSignal.timeout(12000) });
+      if (!response.ok) return json(502, { error: 'Не удалось загрузить список серий. Попробуйте позже.' });
+      const data = await response.json();
+      return json(200, {
+        page: data.pagination?.current_page || page,
+        total_pages: data.pagination?.last_visible_page || 1,
+        results: (data.data || []).map(x => ({
+          id: x.mal_id,
+          number: x.mal_id,
+          title: x.title || '',
+          titleJapanese: x.title_japanese || '',
+          aired: x.aired || null,
+          filler: !!x.filler,
+          recap: !!x.recap,
+          score: x.score || 0
+        }))
+      });
+    } catch (error) {
+      console.error('Anime episodes API error:', error);
+      return json(502, { error: 'Не удалось загрузить список серий.', details: String(error?.message || error) });
+    }
+  }
   res.writeHead(404); res.end('Not found');
 });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
