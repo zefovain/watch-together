@@ -26,25 +26,51 @@ function cleanAnimeDescription(value) {
 async function translateAnimeText(value) {
   const source = String(value || '').trim();
   if (!source) return '';
+  if (/[А-Яа-яЁё]/.test(source) && !/[A-Za-z]{4,}/.test(source)) return source;
   if (animeTranslationCache.has(source)) return animeTranslationCache.get(source);
-  try {
-    const endpoint = new URL('https://translate.googleapis.com/translate_a/single');
-    endpoint.searchParams.set('client', 'gtx');
-    endpoint.searchParams.set('sl', 'auto');
-    endpoint.searchParams.set('tl', 'ru');
-    endpoint.searchParams.set('dt', 't');
-    endpoint.searchParams.set('q', source.slice(0, 4500));
-    const response = await fetch(endpoint, { signal: AbortSignal.timeout(10000) });
-    if (!response.ok) return source;
-    const data = await response.json();
-    const translated = (data[0] || []).map(part => part?.[0] || '').join('').trim();
-    const result = translated || source;
-    animeTranslationCache.set(source, result);
-    if (animeTranslationCache.size > 1500) animeTranslationCache.delete(animeTranslationCache.keys().next().value);
-    return result;
-  } catch {
-    return source;
+  const translateChunk = async chunk => {
+    try {
+      const endpoint = new URL('https://translate.googleapis.com/translate_a/single');
+      endpoint.searchParams.set('client', 'gtx');
+      endpoint.searchParams.set('sl', 'auto');
+      endpoint.searchParams.set('tl', 'ru');
+      endpoint.searchParams.set('dt', 't');
+      endpoint.searchParams.set('q', chunk);
+      const response = await fetch(endpoint, { signal: AbortSignal.timeout(10000) });
+      if (response.ok) {
+        const data = await response.json();
+        const translated = (data[0] || []).map(part => part?.[0] || '').join('').trim();
+        if (translated && translated.toLowerCase() !== chunk.toLowerCase()) return translated;
+      }
+    } catch {}
+    try {
+      const endpoint = new URL('https://api.mymemory.translated.net/get');
+      endpoint.searchParams.set('q', chunk.slice(0, 450));
+      endpoint.searchParams.set('langpair', 'en|ru');
+      const response = await fetch(endpoint, { signal: AbortSignal.timeout(10000) });
+      if (response.ok) {
+        const data = await response.json();
+        const translated = String(data?.responseData?.translatedText || '').trim();
+        if (translated && data?.responseStatus === 200 && translated.toLowerCase() !== chunk.toLowerCase()) {
+          return translated.replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+        }
+      }
+    } catch {}
+    return chunk;
+  };
+  const chunks = [];
+  let rest = source;
+  while (rest.length > 450) {
+    let cut = rest.lastIndexOf(' ', 450);
+    if (cut < 200) cut = 450;
+    chunks.push(rest.slice(0, cut));
+    rest = rest.slice(cut).trim();
   }
+  if (rest) chunks.push(rest);
+  const translated = (await Promise.all(chunks.map(translateChunk))).join(' ').trim() || source;
+  animeTranslationCache.set(source, translated);
+  if (animeTranslationCache.size > 1500) animeTranslationCache.delete(animeTranslationCache.keys().next().value);
+  return translated;
 }
 async function russianAnimeMetadata(anime) {
   const sourceTitles = [...new Set([
@@ -55,47 +81,50 @@ async function russianAnimeMetadata(anime) {
   const fallbackTitle = sourceTitles[0] || '';
   const cacheKey = String(anime.mal_id || fallbackTitle);
   if (animeRussianTitleCache.has(cacheKey)) return animeRussianTitleCache.get(cacheKey);
-  const normalized = value => String(value || '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const normalized = value => String(value || '').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
   let metadata = { title: fallbackTitle, overview: '' };
-  for (const sourceTitle of sourceTitles) {
-    try {
-      const lookup = new URL('https://shikimori.one/api/animes');
-      lookup.searchParams.set('search', sourceTitle);
-      lookup.searchParams.set('limit', '10');
-      const response = await fetch(lookup, {
-        headers: { 'User-Agent': 'WatchTogether/1.0 (anime localization)' },
-        signal: AbortSignal.timeout(8000)
-      });
-      if (!response.ok) continue;
-      const matches = await response.json();
-      const items = Array.isArray(matches) ? matches : [];
-      const exact = items.find(item =>
-        Number(item.myanimelist_id || item.mal_id || 0) === Number(anime.mal_id) ||
-        [item.name, item.english, item.russian, ...(item.synonyms || [])]
-          .some(value => normalized(value) === normalized(sourceTitle))
-      );
-      const selected = exact || items.find(item => item?.russian);
-      if (!selected) continue;
-      if (selected.russian) metadata.title = String(selected.russian).trim();
-      const shikiId = selected.id;
-      if (shikiId) {
-        try {
-          const detailUrl = new URL('https://shikimori.one/api/animes/' + encodeURIComponent(shikiId));
-          detailUrl.searchParams.set('locale', 'ru');
-          const detailResponse = await fetch(detailUrl, {
-            headers: { 'User-Agent': 'WatchTogether/1.0 (anime localization)' },
-            signal: AbortSignal.timeout(8000)
-          });
-          if (detailResponse.ok) {
-            const detail = await detailResponse.json();
-            metadata.overview = cleanAnimeDescription(detail.description_ru || detail.description || selected.description_ru || selected.description || '');
-          }
-        } catch {}
+  // Shikimori often uses the same numeric ID as MAL; try the exact ID first.
+  try {
+    const directUrl = new URL('https://shikimori.one/api/animes/' + encodeURIComponent(anime.mal_id));
+    directUrl.searchParams.set('locale', 'ru');
+    const directResponse = await fetch(directUrl, {
+      headers: { 'User-Agent': 'WatchTogether/1.0 (anime localization)' },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (directResponse.ok) {
+      const direct = await directResponse.json();
+      if (direct?.russian) metadata.title = String(direct.russian).trim();
+      metadata.overview = cleanAnimeDescription(direct?.description || direct?.description_ru || '');
+    }
+  } catch (error) {
+    console.warn('Direct Shikimori lookup failed:', error?.message || error);
+  }
+  if (!metadata.overview || metadata.title === fallbackTitle) {
+    for (const sourceTitle of sourceTitles) {
+      try {
+        const lookup = new URL('https://shikimori.one/api/animes');
+        lookup.searchParams.set('search', sourceTitle);
+        lookup.searchParams.set('limit', '10');
+        const response = await fetch(lookup, {
+          headers: { 'User-Agent': 'WatchTogether/1.0 (anime localization)' },
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!response.ok) continue;
+        const matches = await response.json();
+        const items = Array.isArray(matches) ? matches : [];
+        const exact = items.find(item =>
+          Number(item.myanimelist_id || item.mal_id || item.id || 0) === Number(anime.mal_id) ||
+          [item.name, item.english, item.russian, ...(item.synonyms || [])]
+            .some(value => normalized(value) === normalized(sourceTitle))
+        );
+        const selected = exact || items.find(item => item?.russian);
+        if (!selected) continue;
+        if (selected.russian) metadata.title = String(selected.russian).trim();
+        if (!metadata.overview) metadata.overview = cleanAnimeDescription(selected.description || selected.description_ru || '');
+        if (metadata.overview && metadata.title !== fallbackTitle) break;
+      } catch (error) {
+        console.warn('Anime metadata lookup failed:', error?.message || error);
       }
-      if (!metadata.overview) metadata.overview = cleanAnimeDescription(selected.description_ru || selected.description || '');
-      if (metadata.title !== fallbackTitle || metadata.overview) break;
-    } catch (error) {
-      console.warn('Anime metadata lookup failed:', error?.message || error);
     }
   }
   if (metadata.overview) metadata.overview = await translateAnimeText(metadata.overview);
