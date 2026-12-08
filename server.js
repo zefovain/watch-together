@@ -215,20 +215,47 @@ const server = http.createServer(async (req, res) => {
       const response = await fetch(upstream, { signal: AbortSignal.timeout(12000) });
       if (!response.ok) return json(502, { error: 'Не удалось загрузить список серий. Попробуйте позже.' });
       const data = await response.json();
+
+      // Prefer episode titles maintained by Shikimori in Russian.
+      // MAL and Shikimori IDs match for many titles (including Frieren).
+      let shikimoriEpisodes = [];
+      try {
+        const shikiUrl = new URL('https://shikimori.one/api/animes/' + encodeURIComponent(animeId) + '/episodes');
+        shikiUrl.searchParams.set('limit', '100');
+        const shikiResponse = await fetch(shikiUrl, {
+          headers: { 'User-Agent': 'WatchTogether/1.0 (episode localization)' },
+          signal: AbortSignal.timeout(8000)
+        });
+        if (shikiResponse.ok) {
+          const shikiData = await shikiResponse.json();
+          shikimoriEpisodes = Array.isArray(shikiData) ? shikiData : [];
+        }
+      } catch (error) {
+        console.warn('Shikimori episode lookup failed:', error?.message || error);
+      }
+
+      const russianEpisodeTitles = new Map(shikimoriEpisodes
+        .filter(ep => ep && (ep.russian || ep.name))
+        .map(ep => [Number(ep.episode || ep.number), String(ep.russian || ep.name).trim()])
+        .filter(([number, title]) => number > 0 && title));
       return json(200, {
         page: data.pagination?.current_page || page,
         total_pages: data.pagination?.last_visible_page || 1,
-        results: await Promise.all((data.data || []).map(async x => ({
-          id: x.mal_id,
-          number: x.mal_id,
-          title: await translateAnimeText(x.title || x.title_japanese || ''),
-          titleOriginal: x.title || '',
-          titleJapanese: x.title_japanese || '',
-          aired: x.aired || null,
-          filler: !!x.filler,
-          recap: !!x.recap,
-          score: x.score || 0
-        })))
+        results: await Promise.all((data.data || []).map(async x => {
+          const episodeNumber = Number(x.mal_id || x.episode || 0);
+          const shikimoriTitle = russianEpisodeTitles.get(episodeNumber);
+          return {
+            id: x.mal_id,
+            number: episodeNumber,
+            title: shikimoriTitle || await translateAnimeText(x.title || x.title_japanese || ''),
+            titleOriginal: x.title || '',
+            titleJapanese: x.title_japanese || '',
+            aired: x.aired || null,
+            filler: !!x.filler,
+            recap: !!x.recap,
+            score: x.score || 0
+          };
+        }))
       });
     } catch (error) {
       console.error('Anime episodes API error:', error);
