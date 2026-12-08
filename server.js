@@ -29,7 +29,7 @@ async function russianAnimeTitle(anime) {
     });
     if (!response.ok) return sourceTitle;
     const matches = await response.json();
-    const normalized = value => String(value || '').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+    const normalized = value => String(value || '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
     const expected = normalized(sourceTitle);
     const match = (Array.isArray(matches) ? matches : []).find(item =>
       [item.name, item.english, ...(item.synonyms || [])].some(value => normalized(value) === expected)
