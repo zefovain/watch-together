@@ -15,13 +15,18 @@ const MAX_USERS_PER_ROOM = Number(process.env.MAX_USERS_PER_ROOM || 30);
 const rooms = new Map();
 const animeRussianTitleCache = new Map();
 async function russianAnimeTitle(anime) {
-  const sourceTitles = [...new Set([anime.title_english, anime.title].map(value => String(value || '').trim()).filter(Boolean))];
+  const sourceTitles = [...new Set([
+    anime.title_english,
+    anime.title,
+    ...(Array.isArray(anime.title_synonyms) ? anime.title_synonyms : []),
+    ...(Array.isArray(anime.titles) ? anime.titles.map(item => item?.title) : [])
+  ].map(value => String(value || '').trim()).filter(Boolean))];
   if (!sourceTitles.length) return '';
   const cacheKey = String(anime.mal_id || sourceTitles[0]);
   if (animeRussianTitleCache.has(cacheKey)) return animeRussianTitleCache.get(cacheKey);
   const normalized = value => String(value || '').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
-  try {
-    for (const sourceTitle of sourceTitles) {
+  for (const sourceTitle of sourceTitles) {
+    try {
       const lookup = new URL('https://shikimori.one/api/animes');
       lookup.searchParams.set('search', sourceTitle);
       lookup.searchParams.set('limit', '10');
@@ -31,20 +36,23 @@ async function russianAnimeTitle(anime) {
       });
       if (!response.ok) continue;
       const matches = await response.json();
-      const items = Array.isArray(matches) ? matches : [];
+      const items = Array.isArray(matches) ? matches.filter(item => item?.russian) : [];
+      if (!items.length) continue;
       const expected = normalized(sourceTitle);
-      const match = items.find(item =>
-        Number(item.myanimelist_id || item.mal_id || 0) === Number(anime.mal_id) ||
-        [item.name, item.english, ...(item.synonyms || [])].some(value => normalized(value) === expected)
+      const exact = items.find(item =>
+        [item.name, item.english, item.russian, ...(item.synonyms || [])]
+          .some(value => normalized(value) === expected)
       );
-      if (match?.russian) {
-        animeRussianTitleCache.set(cacheKey, match.russian);
-        if (animeRussianTitleCache.size > 1000) animeRussianTitleCache.delete(animeRussianTitleCache.keys().next().value);
-        return match.russian;
-      }
+      // Shikimori's public API commonly omits the English alias; its search ranking is then the best available match.
+      const selected = exact || items[0];
+      const title = String(selected.russian || '').trim();
+      if (!title) continue;
+      animeRussianTitleCache.set(cacheKey, title);
+      if (animeRussianTitleCache.size > 1000) animeRussianTitleCache.delete(animeRussianTitleCache.keys().next().value);
+      return title;
+    } catch (error) {
+      console.warn('Anime title lookup failed:', error?.message || error);
     }
-  } catch (error) {
-    console.warn('Anime title localization failed:', error?.message || error);
   }
   const fallback = sourceTitles[0];
   animeRussianTitleCache.set(cacheKey, fallback);
