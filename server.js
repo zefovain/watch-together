@@ -246,6 +246,82 @@ const server = http.createServer(async (req, res) => {
       return json(502, { error: 'Не удалось получить видео серии AniLibria. ' + String(error?.message || '') });
     }
   }
+  // Jut.su public catalog metadata proxy. Playback remains on the official site;
+  // this endpoint does not authenticate or bypass Jutsu+ restrictions.
+  const jutsuBase = 'https://jut.su';
+  const jutsuText = value => String(value || '')
+    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/\s+/g, ' ').trim();
+  const jutsuFetch = async path => {
+    const response = await fetch(jutsuBase + path, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; WatchTogether/1.0)', 'Accept-Language': 'ru-RU,ru;q=0.9' },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error('Jut.su ответил: HTTP ' + response.status);
+    return response.text();
+  };
+  if (req.method === 'GET' && url.pathname === '/api/jutsu') {
+    try {
+      const page = Math.max(1, Math.min(500, Number(url.searchParams.get('page')) || 1));
+      const q = String(url.searchParams.get('q') || '').trim().toLocaleLowerCase('ru').slice(0, 100);
+      const html = await jutsuFetch('/anime/' + (page > 1 ? '?page=' + page : ''));
+      const found = new Map();
+      const anchorRe = /<a\b([^>]*?)href\s*=\s*["'](\/[a-z0-9_-]+\/)["']([^>]*)>([\s\S]*?)<\/a>/gi;
+      let match;
+      while ((match = anchorRe.exec(html))) {
+        const slug = match[2].replace(/^\/|\/$/g, '');
+        if (!slug || ['anime','forum','narutopedia','manga','novels'].includes(slug.toLowerCase())) continue;
+        const block = match[4];
+        const title = jutsuText(block);
+        if (!title || title.length < 2 || title.length > 180) continue;
+        const imageMatch = block.match(/<img\b[^>]*?(?:src|data-src)\s*=\s*["']([^"']+)["']/i);
+        let poster = imageMatch ? imageMatch[1] : '';
+        if (poster && poster.startsWith('//')) poster = 'https:' + poster;
+        else if (poster && poster.startsWith('/')) poster = jutsuBase + poster;
+        const key = '/' + slug + '/';
+        if (!found.has(key)) found.set(key, { id: slug, title, poster, url: jutsuBase + key });
+      }
+      let results = [...found.values()];
+      if (q) results = results.filter(item => item.title.toLocaleLowerCase('ru').includes(q));
+      const pageLinks = [...html.matchAll(/href=["'][^"']*[?&]page=(\d+)[^"']*["']/gi)].map(x => Number(x[1])).filter(Number.isFinite);
+      const totalPages = Math.max(page, ...pageLinks, 1);
+      return json(200, { page, total_pages: totalPages, results });
+    } catch (error) {
+      console.error('Jut.su catalog error:', error);
+      return json(502, { error: 'Не удалось загрузить каталог Jut.su. ' + String(error?.message || '') });
+    }
+  }
+  const jutsuDetailMatch = req.method === 'GET' && url.pathname.match(/^\/api\/jutsu\/release\/([a-z0-9_-]+)$/i);
+  if (jutsuDetailMatch) {
+    try {
+      const slug = jutsuDetailMatch[1];
+      const html = await jutsuFetch('/' + slug + '/');
+      const titleMatch = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
+      const title = jutsuText(titleMatch ? titleMatch[1] : slug.replace(/-/g, ' '));
+      const descriptionMatch = html.match(/(?:Описание|Сюжет)[\s\S]{0,500}?<[^>]+>([\s\S]{40,1200}?)<\/(?:p|div)>/i);
+      const overview = descriptionMatch ? jutsuText(descriptionMatch[1]).slice(0, 1200) : '';
+      const episodes = [];
+      const seenEpisodes = new Set();
+      const episodeRe = /<a\b([^>]*?)href\s*=\s*["'](\/[^"'?#]*?(?:episode|season-[^/"']+)[^"'?#]*\.html)["']([^>]*)>([\s\S]*?)<\/a>/gi;
+      let ep;
+      while ((ep = episodeRe.exec(html))) {
+        const href = ep[2];
+        if (seenEpisodes.has(href)) continue;
+        seenEpisodes.add(href);
+        const label = jutsuText(ep[4]) || 'Серия ' + (episodes.length + 1);
+        episodes.push({ number: episodes.length + 1, title: label, url: jutsuBase + href });
+      }
+      return json(200, { id: slug, title, overview, url: jutsuBase + '/' + slug + '/', episodes });
+    } catch (error) {
+      console.error('Jut.su detail error:', error);
+      return json(502, { error: 'Не удалось загрузить страницы и серии Jut.su. ' + String(error?.message || '') });
+    }
+  }
   if (req.method === 'GET' && url.pathname === '/api/movies') {
     if (!TMDB_API_KEY) return json(503, { error: 'Каталог фильмов временно недоступен: не настроен TMDB_API_KEY' });
     try {
