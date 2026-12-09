@@ -323,10 +323,14 @@ const server = http.createServer(async (req, res) => {
       if(!encodedPath)throw new Error('В скрипте Kodik не найден адрес API');
       const postPath=Buffer.from(encodedPath,'base64').toString('utf8');
       if(!postPath.startsWith('/')||postPath.startsWith('//'))throw new Error('Kodik вернул неизвестный адрес API');
+      let decodedRef='';
+      try { decodedRef=decodeURIComponent(String(params.ref||'')); }
+      catch { throw new Error('Kodik передал некорректный параметр ref'); }
+      if(!decodedRef)throw new Error('Kodik не передал обязательный параметр ref');
       const postData=new URLSearchParams({
         hash:video.hash,id:video.id,type:video.type,d:String(params.d||''),d_sign:String(params.d_sign||''),
         pd:String(params.pd||''),pd_sign:String(params.pd_sign||''),
-        ref:String(params.ref||''),ref_sign:String(params.ref_sign||''),
+        ref:decodedRef,ref_sign:String(params.ref_sign||''),
         bad_user:'true',cdn_is_working:'true'
       });
       const answer=await fetch(new URL(postPath,embed.origin),{method:'POST',headers:{
@@ -334,8 +338,8 @@ const server = http.createServer(async (req, res) => {
         'Content-Type':'application/x-www-form-urlencoded','Referer':embed.href,'Origin':embed.origin,
         'X-Requested-With':'XMLHttpRequest','Accept':'application/json, text/javascript, */*; q=0.01'
       },body:postData,signal:AbortSignal.timeout(15000)});
-      if(!answer.ok)throw new Error('Kodik API ответил: HTTP '+answer.status);
       const answerText = await answer.text();
+      if(!answer.ok)throw new Error('Kodik API ответил: HTTP '+answer.status+(answerText?' — '+answerText.slice(0,180).replace(/\\s+/g,' '):''));
       let data;
       try {
         data = JSON.parse(answerText);
