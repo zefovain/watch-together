@@ -293,7 +293,7 @@ const server = http.createServer(async (req, res) => {
         const block = match[4];
         const title = jutsuText(block);
         if (!title || title.length < 2 || title.length > 180) continue;
-        const imageMatch = block.match(/<img\b[^>]*?(?:src|data-src)\s*=\s*["']([^"']+)["']/i);
+        const imageMatch = block.match(/<img\b[^>]*?(?:src|data-src|data-original|data-lazy-src)\s*=\s*["']([^"']+)["']/i);
         let poster = imageMatch ? imageMatch[1] : '';
         if (poster && poster.startsWith('//')) poster = 'https:' + poster;
         else if (poster && poster.startsWith('/')) poster = jutsuBase + poster;
