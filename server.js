@@ -541,7 +541,10 @@ async function sendTelegramMessage(chatId, text) {
   const response = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+    body: JSON.stringify({
+      chat_id: chatId, text, disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: [[{ text: '▶️ Продолжить просмотр', url: 'https://t.me/my_watch_together_bot/smotrim' }]] }
+    }),
     signal: AbortSignal.timeout(10000)
   });
   const result = await response.json();
