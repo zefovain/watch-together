@@ -191,7 +191,55 @@ function createYouTube(id){clearPlayer();$('mediaKind').textContent='YouTube';co
   if(!applying&&e.data===1)sendPlayback(false);
   if(!applying&&e.data===2)sendPlayback(true);
 },onError:()=>toast('Это видео запрещено для встроенного просмотра')}})};if(window.YT?.Player)start();else{window.onYouTubeIframeAPIReady=start;if(!ytApiLoading){ytApiLoading=true;const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>toast('Не удалось загрузить YouTube-плеер');document.head.append(s)}}}
-function createDirect(url){clearPlayer();$('mediaKind').textContent='Видео';const v=document.createElement('video');v.id='video';v.controls=true;v.playsInline=true;v.preload='metadata';v.addEventListener('loadedmetadata',updateTime);['play','pause','seeked'].forEach(e=>v.addEventListener(e,()=>{if(!applying)sendPlayback()}));v.addEventListener('timeupdate',updateTime);v.addEventListener('error',()=>toast('Не удалось открыть видео. Проверьте ссылку и права доступа.'));$('player').append(v);if(/\.m3u8(\?|#|$)/i.test(url)&&!v.canPlayType('application/vnd.apple.mpegurl')){const attach=()=>{if(window.Hls&&Hls.isSupported()){const h=new Hls();h.loadSource(url);h.attachMedia(v);v._hls=h}else{toast('HLS не поддерживается этим браузером')}};if(window.Hls)attach();else{const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';script.onload=attach;script.onerror=()=>toast('Не удалось подключить HLS-плеер');document.head.append(script)}}else v.src=url}
+let hlsLibraryPromise=null;
+function loadHlsLibrary(){
+  if(window.Hls)return Promise.resolve(window.Hls);
+  if(hlsLibraryPromise)return hlsLibraryPromise;
+  hlsLibraryPromise=new Promise((resolve,reject)=>{
+    const sources=[
+      'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js',
+      'https://unpkg.com/hls.js@1.5.17/dist/hls.min.js'
+    ];
+    const load=index=>{
+      if(window.Hls)return resolve(window.Hls);
+      if(index>=sources.length){hlsLibraryPromise=null;return reject(new Error('Не удалось загрузить HLS-плеер'))}
+      const script=document.createElement('script');
+      script.src=sources[index];
+      script.onload=()=>window.Hls?resolve(window.Hls):load(index+1);
+      script.onerror=()=>{script.remove();load(index+1)};
+      document.head.append(script);
+    };
+    load(0);
+  });
+  return hlsLibraryPromise;
+}
+function createDirect(url){
+  clearPlayer();$('mediaKind').textContent=/\\.m3u8(\\?|#|$)/i.test(url)?'AniLibria · HLS':'Видео';
+  const v=document.createElement('video');v.id='video';v.controls=true;v.playsInline=true;v.preload='metadata';
+  v.addEventListener('loadedmetadata',updateTime);
+  ['play','pause','seeked'].forEach(e=>v.addEventListener(e,()=>{if(!applying)sendPlayback()}));
+  v.addEventListener('timeupdate',updateTime);
+  v.addEventListener('error',()=>{if($('video')===v)toast('Не удалось открыть видео. Проверьте доступность потока и подключение.')});
+  $('player').append(v);
+  if(!/\\.m3u8(\\?|#|$)/i.test(url)){v.src=url;return}
+  if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=url;v.load();return}
+  loadHlsLibrary().then(HlsClass=>{
+    if($('video')!==v)return;
+    if(!HlsClass.isSupported()){toast('Этот браузер не поддерживает HLS-видео');return}
+    const h=new HlsClass({enableWorker:true,lowLatencyMode:false});
+    v._hls=h;
+    h.on(HlsClass.Events.ERROR,(_event,data)=>{
+      if($('video')!==v||!data.fatal)return;
+      if(data.type===HlsClass.ErrorTypes.NETWORK_ERROR){h.startLoad();return}
+      if(data.type===HlsClass.ErrorTypes.MEDIA_ERROR){h.recoverMediaError();return}
+      toast('Ошибка HLS-потока. Попробуйте перезагрузить серию.');
+      h.destroy();
+    });
+    h.on(HlsClass.Events.MANIFEST_PARSED,()=>{if($('video')===v)updateTime()});
+    h.loadSource(url);
+    h.attachMedia(v);
+  }).catch(error=>{if($('video')===v)toast(error.message||'Не удалось подключить HLS-плеер')});
+}
 function setMedia(m,fromServer=false){if(!m)return;media=m;lastPlayback={time:0,paused:true,updatedAt:Date.now()};if(m.kind==='youtube')createYouTube(m.id);else createDirect(m.url);$('mediaUrl').value=m.kind==='youtube'?'https://youtu.be/'+m.id:m.url;if(!fromServer)send('set-media',{media:m});chatLine('Система',(m.title||'Новое видео')+' загружено',false,true)}
 function parseMedia(raw){let u;try{u=new URL(raw)}catch{return null}if(u.protocol!=='https:')return null;let id='';if(u.hostname==='youtu.be')id=u.pathname.slice(1);else if(/(^|\.)youtube\.com$/.test(u.hostname))id=u.searchParams.get('v')||(u.pathname.match(/\/(?:embed|shorts|live)\/([\w-]{11})/)||[])[1]||'';if(/^[\w-]{11}$/.test(id))return{kind:'youtube',id,title:'YouTube'};if(/\.(mp4|webm|m3u8|mov|m4v|ogv)(\?|#|$)/i.test(u.href))return{kind:'direct',url:u.href,title:'Видео по ссылке'};return null}
 function join(){room=cleanRoom($('room').value)||'main';name=$('nickname').value.trim().slice(0,20)||'Гость';$('room').value=room;$('roomLabel').textContent=room;manuallyClosed=false;if(ws){try{ws.close()}catch{}}if(SERVER_URL.includes('YOUR-RENDER-SERVICE')){toast('Сначала укажи адрес WebSocket-сервера Render в docs/index.html');return}status('Подключение…');ws=new WebSocket(SERVER_URL);ws.onopen=()=>{status('Подключено',true);send('join',{room,name,initData:tg?.initData||''})};ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}const d=m.data||{};if(m.type==='joined'||m.type==='state'){clientId=d.clientId||clientId;renderMembers(d.members||[]);if(d.media){media=d.media;if(media.kind==='youtube')createYouTube(media.id);else createDirect(media.url);if(d.playback)applyPlayback(d.playback)}else showPlaceholder();if(m.type==='joined')chatLine('Система','Ты в комнате '+room,false,true)}else if(m.type==='members')renderMembers(d);else if(m.type==='media'){setMedia(d.media,true);toast((d.by||'Друг')+' загрузил видео')}else if(m.type==='playback')applyPlayback(d);else if(m.type==='chat')chatLine(d.name,d.text,d.id===clientId);else if(m.type==='system')chatLine('Система',d.text,false,true);else if(m.type==='error')toast(d.message||'Ошибка сервера');else if(m.type==='cue'){if(d.action==='pause'){pauseAllLocal();toast((d.by||'Участник')+' предлагает паузу')}}};ws.onclose=()=>{status('Нет соединения');if(!manuallyClosed){clearTimeout(reconnectTimer);reconnectTimer=setTimeout(()=>{if(room)join()},2500)}};ws.onerror=()=>status('Ошибка соединения')}
