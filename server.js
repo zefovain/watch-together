@@ -273,9 +273,17 @@ const server = http.createServer(async (req, res) => {
       const pageResponse=await fetch(embed.href,{headers:{'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36','Referer':'https://animego.work/','Accept-Language':'ru-RU,ru;q=0.9'},signal:AbortSignal.timeout(15000)});
       if(!pageResponse.ok)throw new Error('Kodik embed ответил: HTTP '+pageResponse.status);
       const page=await pageResponse.text();
-      const rawParams=(page.match(/urlParams\s*=\s*['"]([\s\S]*?)['"]/)||[])[1];
-      if(!rawParams)throw new Error('Kodik не передал подписи urlParams');
-      const params=JSON.parse(rawParams);
+      const singleParams=(page.match(/urlParams\s*=\s*'((?:\\.|[^'\\])*)'/)||[])[1];
+      const doubleParams=(page.match(/urlParams\s*=\s*"((?:\\.|[^"\\])*)"/)||[])[1];
+      let rawParams=singleParams;
+      if(rawParams===undefined&&doubleParams!==undefined){
+        try{rawParams=JSON.parse('"'+doubleParams+'"')}catch{rawParams=doubleParams.replace(/\\"/g,'"').replace(/\\\\/g,'\\')}
+      }
+      if(rawParams===undefined)throw new Error('Kodik не передал подписи urlParams');
+      let params;
+      try{params=JSON.parse(rawParams)}catch(parseError){
+        throw new Error('Kodik передал urlParams в неожиданном формате: '+String(rawParams).slice(0,80)+' ('+parseError.message+')');
+      }
       const video={};
       for(const match of page.matchAll(/\.(type|hash|id)\s*=\s*['"]([^'"]+)['"]/g))if(!video[match[1]])video[match[1]]=match[2];
       if(!video.type||!video.hash||!video.id)throw new Error('В странице Kodik не найдены данные серии');
