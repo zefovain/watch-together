@@ -180,7 +180,7 @@ const server = http.createServer(async (req, res) => {
       rating: release.rating?.average || 0,
       episodes: release.episodes_total || (Array.isArray(release.episodes) ? release.episodes.length : 0) || null,
       alias: release.alias || '',
-      isOngoing: !!(release.is_ongoing || release.is_airing || /ongoing|онгоинг|выходит|в эфире/.test(status))
+      isOngoing: !!(release.is_ongoing || release.is_airing || release.is_in_production || /ongoing|онгоинг|выходит|в эфире/.test(status))
     };
   };
   if (req.method === 'GET' && url.pathname === '/api/anilibria') {
@@ -454,7 +454,7 @@ const server = http.createServer(async (req, res) => {
         const imageSrc = (attrs.match(/\b(?:data-src|data-original|data-lazy-src|src)\s*=\s*["']([^"']+)["']/i) || [])[1];
         if (imageSrc && !/^data:/i.test(imageSrc)) poster = animeGoAbsolute(imageSrc.startsWith('//') ? 'https:' + imageSrc : imageSrc);
       }
-      const cardText = animeGoText(cardChunk);
+      const cardText = animeGoText(pageHtml.slice(Math.max(0, m.index - 900), Math.min(pageHtml.length, re.lastIndex + 900)));
       const isOngoing = /онгоинг|ongoing|выходит\s+(?:сейчас|еженедельно)|выходят\s+серии/i.test(cardText);
       found.set(id, { id, title, poster, url, isOngoing });
       previousEnd = re.lastIndex;
