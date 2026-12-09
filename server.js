@@ -281,8 +281,27 @@ const server = http.createServer(async (req, res) => {
       }
       if(rawParams===undefined)throw new Error('Kodik не передал подписи urlParams');
       let params;
-      try{params=JSON.parse(rawParams)}catch(parseError){
-        throw new Error('Kodik передал urlParams в неожиданном формате: '+String(rawParams).slice(0,80)+' ('+parseError.message+')');
+      try {
+        params = JSON.parse(rawParams);
+      } catch (parseError) {
+        // Kodik sometimes serves urlParams as a JavaScript object literal
+        // (unquoted keys / single-quoted values) rather than strict JSON.
+        // Normalize only this data structure; never evaluate remote script text.
+        let normalized = String(rawParams).trim()
+          .replace(/([{,]\\s*)([A-Za-z_$][\\w$]*)\\s*:/g, '$1"$2":')
+          .replace(/'((?:\\\\.|[^'\\\\])*)'/g, (_match, value) =>
+            JSON.stringify(value.replace(/\\\\'/g, "'").replace(/\\\\\\\\/g, "\\\\"))
+          )
+          .replace(/,\\s*([}\\]])/g, '$1');
+        try {
+          params = JSON.parse(normalized);
+        } catch (normalizedError) {
+          throw new Error('Kodik передал urlParams в неизвестном формате: ' +
+            String(rawParams).slice(0, 120) + ' (' + normalizedError.message + ')');
+        }
+      }
+      if (!params || typeof params !== 'object' || Array.isArray(params)) {
+        throw new Error('Kodik передал пустые или некорректные параметры urlParams');
       }
       const video={};
       for(const match of page.matchAll(/\.(type|hash|id)\s*=\s*['"]([^'"]+)['"]/g))if(!video[match[1]])video[match[1]]=match[2];
