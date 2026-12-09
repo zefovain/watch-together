@@ -67,7 +67,7 @@ const SERVER_URL = 'wss://watchtogether-0hhl.onrender.com';
 const APP_LINK = 'https://t.me/my_watch_together_bot/smotrim';
 const CATALOG_API = 'https://watchtogether-0hhl.onrender.com/api';
 const $ = id => document.getElementById(id);
-let catalogKind='anime', catalogPage=1, catalogBusy=false, catalogQuery='', skipOngoing=false;
+let catalogKind='anime', catalogPage=1, catalogBusy=false, catalogQuery='', skipOngoing=false, catalogRequestId=0;
 function catalogEscape(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
 function setCatalogTab(kind){
   catalogKind=kind;catalogPage=1;
@@ -79,13 +79,14 @@ function setCatalogTab(kind){
   loadCatalog(false);
 }
 async function loadCatalog(append=false){
-  if(catalogBusy)return;catalogBusy=true;
+  if(catalogBusy&&append)return;
+  const requestId=++catalogRequestId;catalogBusy=true;
   const grid=$('catalogGrid');if(!append)grid.innerHTML='<div class="catalog-state">Загружаем каталог…</div>';
   const endpoint=catalogKind==='movies'?'/movies':catalogKind==='anilibria'?'/anilibria':catalogKind==='animego'?'/animego':catalogKind==='animedia'?'/animedia':'/anime';
   const params=new URLSearchParams({page:String(catalogPage)});if(catalogQuery)params.set('q',catalogQuery);
   try{
-    const response=await fetch(CATALOG_API+endpoint+'?'+params.toString());
-    const data=await response.json();if(!response.ok)throw new Error(data.error||'Ошибка загрузки каталога');
+    const response=await fetch(CATALOG_API+endpoint+'?'+params.toString(),{cache:'no-store'});
+    const data=await response.json();if(requestId!==catalogRequestId)return;if(!response.ok)throw new Error(data.error||'Ошибка загрузки каталога');
     const sourceItems=data.results||[];
     const items=skipOngoing?sourceItems.filter(item=>!item.isOngoing):sourceItems;
     if(!append)grid.innerHTML='';
@@ -101,8 +102,8 @@ async function loadCatalog(append=false){
       grid.append(card);
     }
     $('catalogMore').classList.toggle('hidden',catalogPage>=Number(data.total_pages||1)||items.length===0);
-  }catch(error){if(!append)grid.innerHTML='<div class="catalog-state">'+catalogEscape(error.message||'Не удалось загрузить каталог')+'</div>';else toast(error.message||'Ошибка каталога')}
-  finally{catalogBusy=false}
+  }catch(error){if(requestId!==catalogRequestId)return;if(!append)grid.innerHTML='<div class="catalog-state">'+catalogEscape(error.message||'Не удалось загрузить каталог')+'</div>';else toast(error.message||'Ошибка каталога')}
+  finally{if(requestId===catalogRequestId)catalogBusy=false}
 }
 function searchCatalog(){catalogQuery=$('catalogSearch').value.trim();catalogPage=1;loadCatalog(false)}
 async function openAnimeDetail(item){
@@ -162,7 +163,7 @@ async function openAnimeGoDetail(item){
     const animeTitle=data.title||item.title||'Аниме';
     const episodeHtml=episodes.length?episodes.map((ep,i)=>'<div class="episode-item"><span>Серия '+catalogEscape(ep.number||i+1)+(ep.title?' — '+catalogEscape(ep.title):'')+'</span><button class="small animego-episode" data-index="'+i+'" type="button">Выбрать</button></div><div class="episode-players hidden" id="animeGoEpisodePlayers'+i+'"></div>').join(''):'<p>Список серий не найден на странице AnimeGO. Ниже доступны найденные плееры релиза.</p>';
     const playerHtml=players.length?players.map((p,i)=>'<div class="episode-item"><span>'+catalogEscape(p.label||('Плеер '+(i+1)))+' · '+catalogEscape(p.host||'внешний плеер')+'</span><button class="small animego-player" data-index="'+i+'" type="button">Смотреть</button></div>').join(''):'<p>Плееры на странице не найдены.</p>';
-    panel.innerHTML='<img src="'+catalogEscape(item.poster||'')+'" alt="" onerror="this.style.visibility=\'hidden\'"><div><h2>'+catalogEscape(animeTitle)+'</h2><p>'+catalogEscape(data.overview||'')+'</p><p>'+((data.isOngoing||item.isOngoing)?'<span class="pill">Онгоинг</span> ':'')+'Выбери серию, затем плеер. Совместное воспроизведение доступно для поддерживаемых источников.</p><button class="secondary small" id="closeAnimeGoDetail" type="button">Назад к каталогу</button></div><div class="episode-list"><b>Выбор серии AnimeGO</b>'+episodeHtml+'</div><div class="episode-list"><b>Плееры релиза</b>'+playerHtml+'</div>';
+    panel.innerHTML='<img src="'+catalogEscape(item.poster||'')+'" alt="" onerror="this.style.visibility=\'hidden\'"><div><h2>'+catalogEscape(animeTitle)+'</h2><p>'+catalogEscape(data.overview||'')+'</p><p>'+((data.isOngoing||item.isOngoing)?'<span class="pill">Онгоинг</span> ':'')+'Выбери серию, затем плеер. Совместное воспроизведение доступно для поддерживаемых источников.</p><button class="secondary small" id="closeAnimeGoDetail" type="button">Назад к каталогу</button></div><div class="episode-list"><b>Выбор серии AnimeGO</b>'+episodeHtml+'</div>"+(episodes.length?'':'<div class="episode-list"><b>Плееры релиза</b>'+playerHtml+'</div>');
     $('closeAnimeGoDetail').onclick=()=>panel.classList.add('hidden');
     panel.querySelectorAll('.animego-player').forEach(button=>{
       button.dataset.originalLabel='Смотреть';
@@ -286,7 +287,7 @@ function clearPlayer(){if(player&&ytReady){try{player.stopVideo();player.destroy
 function showPlaceholder(){clearPlayer();const p=document.createElement('div');p.className='placeholder';p.innerHTML='<div class="symbol">▶</div><b>Здесь будет ваш фильм</b><div class="hint">Вставьте ссылку ниже, чтобы начать просмотр</div>';$('player').append(p);$('mediaKind').textContent='ожидание видео';$('time').textContent='00:00 / 00:00'}
 function fmt(s){s=Math.max(0,Math.floor(s||0));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
 function updateTime(){const s=readPlayback();duration=media?.kind==='youtube'&&player&&ytReady?(player.getDuration()||0):($('video')?.duration||0);$('time').textContent=fmt(s.time)+' / '+fmt(duration);if(!seekDragging)$('seek').value=duration?Math.round(s.time/duration*1000):0}
-function applyPlayback(s){if(!media)return;lastPlayback=s;applying=true;const v=$('video');if(media.kind==='kodik'){lastPlayback=s;setTimeout(()=>applying=false,500);return}if(media.kind==='youtube'&&player&&ytReady){const current=player.getCurrentTime()||0;if(Math.abs(current-s.time)>1.2)player.seekTo(s.time,true);if(s.paused&&player.getPlayerState()===1)player.pauseVideo();if(!s.paused&&player.getPlayerState()!==1)player.playVideo()}else if(v){if(Math.abs((v.currentTime||0)-s.time)>1.2)v.currentTime=s.time;if(s.paused&&!v.paused)v.pause();if(!s.paused&&v.paused){const isIOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);if(isIOS){if(!applyPlayback.iosNoticeAt||Date.now()-applyPlayback.iosNoticeAt>3000){applyPlayback.iosNoticeAt=Date.now();toast('Нажмите Play на своём устройстве — iPhone не разрешает автоматический запуск')}}else v.play().catch(()=>toast('Нажмите Play на своём устройстве'))}}setTimeout(()=>applying=false,500)}
+function applyPlayback(s){if(!media)return;const target={...s,time:Math.max(0,Number(s.time)||0)};if(!target.paused&&Number.isFinite(Number(target.updatedAt)))target.time+=Math.max(0,Math.min(10,(Date.now()-Number(target.updatedAt))/1000));lastPlayback=target;s=target;applying=true;const v=$('video');if(media.kind==='kodik'){lastPlayback=s;setTimeout(()=>applying=false,500);return}if(media.kind==='youtube'&&player&&ytReady){const current=player.getCurrentTime()||0;if(Math.abs(current-s.time)>1.2)player.seekTo(s.time,true);if(s.paused&&player.getPlayerState()===1)player.pauseVideo();if(!s.paused&&player.getPlayerState()!==1)player.playVideo()}else if(v){if(Math.abs((v.currentTime||0)-s.time)>1.2)v.currentTime=s.time;if(s.paused&&!v.paused)v.pause();if(!s.paused&&v.paused){const isIOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);if(isIOS){if(!applyPlayback.iosNoticeAt||Date.now()-applyPlayback.iosNoticeAt>3000){applyPlayback.iosNoticeAt=Date.now();toast('Нажмите Play на своём устройстве — iPhone не разрешает автоматический запуск')}}else v.play().catch(()=>toast('Нажмите Play на своём устройстве'))}}setTimeout(()=>applying=false,500)}
 function createYouTube(id){clearPlayer();$('mediaKind').textContent='YouTube';const box=document.createElement('div');box.id='yt-player';$('player').append(box);const start=()=>{player=new YT.Player('yt-player',{videoId:id,playerVars:{playsinline:1,rel:0,controls:1,origin:location.origin},events:{onReady:()=>{ytReady=true;updateTime();if(lastPlayback.time||!lastPlayback.paused)applyPlayback(lastPlayback)},onStateChange:e=>{
   if(!applying&&e.data===1)sendPlayback(false);
   if(!applying&&e.data===2)sendPlayback(true);
@@ -394,7 +395,7 @@ $('finishWatch').onclick=()=>{
 $('send').onclick=sendChat;$('message').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat()});function sendChat(){const t=$('message').value.trim();if(!t)return;if(!isConnected())return toast('Нет подключения к комнате');send('chat',{text:t});$('message').value=''}
 $('play').onclick=()=>{if(!media)return toast('Сначала загрузите видео');if(media.kind==='youtube'&&player&&ytReady)player.playVideo();else if(media.kind==='kodik')toast('Нажмите Play в самом плеере Kodik');else $('video')?.play().catch(()=>toast('Нажмите Play ещё раз'))};$('pause').onclick=()=>{pauseAllLocal();sendPlayback(true)};$('back').onclick=()=>seekBy(-10);$('forward').onclick=()=>seekBy(10);function seekBy(delta){if(!media)return;const s=readPlayback();s.time=Math.max(0,s.time+delta);applyPlayback(s);send('playback',s)}
 $('seek').addEventListener('input',()=>{seekDragging=true});$('seek').addEventListener('change',()=>{seekDragging=false;if(!duration)return;const s=readPlayback();s.time=duration*Number($('seek').value)/1000;applyPlayback(s);send('playback',s)});
-setInterval(()=>{if(media)updateTime();if(isConnected())send('ping',{})},1000);
+let lastSyncSentAt=0;setInterval(()=>{if(media){updateTime();if(isConnected()&&!readPlayback().paused&&Date.now()-lastSyncSentAt>=2000){lastSyncSentAt=Date.now();sendPlayback()}}if(isConnected())send('ping',{})},1000);
 setCatalogTab('anime');
 if(startParam&&tg)join();
 </script></body></html>
