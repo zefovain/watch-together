@@ -152,7 +152,7 @@ const server = http.createServer(async (req, res) => {
     return json(200, { ok: true, service: 'watchtogether', rooms: rooms.size, catalog: true });
   }
   // AniLibria / AniLiberty public API v1 proxy
-  const aniBase = 'https://anilibria.top/api/v1';
+  const aniBase = 'https://aniliberty.top/api/v1';
   const aniJson = async (path) => {
     const response = await fetch(aniBase + path, {
       headers: { 'Accept': 'application/json', 'User-Agent': 'WatchTogether/1.0' },
