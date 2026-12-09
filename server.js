@@ -546,6 +546,15 @@ function mediaFrom(input) {
     const id = safeText(input.id, 20);
     return /^[\w-]{11}$/.test(id) ? { kind: 'youtube', id, title: safeText(input.title, 100) } : null;
   }
+  if (input.kind === 'kodik') {
+    const url = safeText(input.url, 2048);
+    try {
+      const u = new URL(url);
+      const parts = u.pathname.split('/').filter(Boolean);
+      if (u.protocol !== 'https:' || u.hostname !== 'kodikplayer.com' || parts.length !== 4 || !['serial', 'seria'].includes(parts[0]) || !/^[\w-]+$/.test(parts[1]) || !/^[\w-]+$/.test(parts[2]) || parts[3] !== '720p') return null;
+      return { kind: 'kodik', url: u.href, title: safeText(input.title, 100) };
+    } catch { return null; }
+  }
   if (input.kind === 'direct') {
     const url = safeText(input.url, 2048);
     if (!validHttpsUrl(url) || !/\.(mp4|webm|m3u8|mov|m4v|ogv)(\?|#|$)/i.test(url)) return null;
