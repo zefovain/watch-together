@@ -248,8 +248,9 @@ const server = http.createServer(async (req, res) => {
   }
   // Jut.su public catalog metadata proxy. Playback remains on the official site;
   // this endpoint does not authenticate or bypass Jutsu+ restrictions.
-  const jutsuBase = 'https://jut.su';
-  const jutsuText = value => String(value || '')
+  // AniMedia public catalog metadata proxy. Playback is opened on the official site.
+  const aniMediaBase = 'https://ani-media.online';
+  const aniMediaText = value => String(value || '')
     .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]*>/g, ' ')
@@ -259,12 +260,12 @@ const server = http.createServer(async (req, res) => {
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/\s+/g, ' ').trim();
-  const jutsuFetch = async path => {
-    const response = await fetch(jutsuBase + path, {
+  const aniMediaFetch = async path => {
+    const response = await fetch(aniMediaBase + path, {
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; WatchTogether/1.0)', 'Accept-Language': 'ru-RU,ru;q=0.9' },
       signal: AbortSignal.timeout(15000)
     });
-    if (!response.ok) throw new Error('Jut.su ответил: HTTP ' + response.status);
+    if (!response.ok) throw new Error('AniMedia ответил: HTTP ' + response.status);
     const bytes = await response.arrayBuffer();
     const contentType = response.headers.get('content-type') || '';
     const charset = (contentType.match(/charset\s*=\s*["']?([^;"'\s]+)/i) || [])[1] || 'utf-8';
@@ -279,61 +280,71 @@ const server = http.createServer(async (req, res) => {
     }
     return html;
   };
-  if (req.method === 'GET' && url.pathname === '/api/jutsu') {
+  const aniMediaAbsolute = value => {
+    try { return new URL(value, aniMediaBase).href; } catch { return ''; }
+  };
+  const aniMediaParseCards = html => {
+    const found = new Map();
+    const linkRe = /<a\b([^>]*?)href\s*=\s*["']([^"']*\/anime-seriali\/[^"'?#]*?\.html(?:\?[^"']*)?)["']([^>]*)>([\s\S]*?)<\/a>/gi;
+    let match;
+    while ((match = linkRe.exec(html))) {
+      const href = match[2];
+      const title = aniMediaText(match[4]);
+      if (!title || title.length < 2 || title.length > 180) continue;
+      const imageMatch = match[4].match(/<img\b[^>]*?(?:src|data-src|data-original|data-lazy-src)\s*=\s*["']([^"']+)["']/i)
+        || html.slice(Math.max(0, match.index - 1800), match.index).match(/<img\b[^>]*?(?:src|data-src|data-original|data-lazy-src)\s*=\s*["']([^"']+)["'][^>]*>/i);
+      let poster = imageMatch ? aniMediaAbsolute(imageMatch[1]) : '';
+      const urlValue = aniMediaAbsolute(href);
+      const idMatch = href.match(/\/(\d+)-([^/?#]+)\.html/i);
+      const id = idMatch ? idMatch[1] + '-' + idMatch[2] : urlValue;
+      if (!found.has(id)) found.set(id, { id, title, poster, url: urlValue });
+    }
+    return [...found.values()];
+  };
+  if (req.method === 'GET' && url.pathname === '/api/animedia') {
     try {
       const page = Math.max(1, Math.min(500, Number(url.searchParams.get('page')) || 1));
-      const q = String(url.searchParams.get('q') || '').trim().toLocaleLowerCase('ru').slice(0, 100);
-      const html = await jutsuFetch('/anime/' + (page > 1 ? '?page=' + page : ''));
-      const found = new Map();
-      const anchorRe = /<a\b([^>]*?)href\s*=\s*["'](\/[a-z0-9_-]+\/)["']([^>]*)>([\s\S]*?)<\/a>/gi;
-      let match;
-      while ((match = anchorRe.exec(html))) {
-        const slug = match[2].replace(/^\/|\/$/g, '');
-        if (!slug || ['anime','forum','narutopedia','manga','novels'].includes(slug.toLowerCase())) continue;
-        const block = match[4];
-        const title = jutsuText(block);
-        if (!title || title.length < 2 || title.length > 180) continue;
-        const imageMatch = block.match(/<img\b[^>]*?(?:src|data-src|data-original|data-lazy-src)\s*=\s*["']([^"']+)["']/i);
-        let poster = imageMatch ? imageMatch[1] : '';
-        if (poster && poster.startsWith('//')) poster = 'https:' + poster;
-        else if (poster && poster.startsWith('/')) poster = jutsuBase + poster;
-        const key = '/' + slug + '/';
-        if (!found.has(key)) found.set(key, { id: slug, title, poster, url: jutsuBase + key });
+      const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+      let path = '/anime-seriali/' + (page > 1 ? 'page/' + page + '/' : '');
+      if (q) path = '/index.php?do=search&subaction=search&story=' + encodeURIComponent(q);
+      const html = await aniMediaFetch(path);
+      let results = aniMediaParseCards(html);
+      if (q && !results.length) {
+        const fallback = await aniMediaFetch('/anime-seriali/');
+        results = aniMediaParseCards(fallback).filter(item => item.title.toLocaleLowerCase('ru').includes(q.toLocaleLowerCase('ru')));
       }
-      let results = [...found.values()];
-      if (q) results = results.filter(item => item.title.toLocaleLowerCase('ru').includes(q));
-      const pageLinks = [...html.matchAll(/href=["'][^"']*[?&]page=(\d+)[^"']*["']/gi)].map(x => Number(x[1])).filter(Number.isFinite);
-      const totalPages = Math.max(page, ...pageLinks, 1);
-      return json(200, { page, total_pages: totalPages, results });
+      const pageNumbers = [...html.matchAll(/(?:\/page\/|[?&](?:cstart|page)=)(\d+)/gi)].map(x => Number(x[1])).filter(Number.isFinite);
+      return json(200, { page, total_pages: Math.max(page, ...pageNumbers, 1), results });
     } catch (error) {
-      console.error('Jut.su catalog error:', error);
-      return json(502, { error: 'Не удалось загрузить каталог Jut.su. ' + String(error?.message || '') });
+      console.error('AniMedia catalog error:', error);
+      return json(502, { error: 'Не удалось загрузить каталог AniMedia. ' + String(error?.message || '') });
     }
   }
-  const jutsuDetailMatch = req.method === 'GET' && url.pathname.match(/^\/api\/jutsu\/release\/([a-z0-9_-]+)$/i);
-  if (jutsuDetailMatch) {
+  const aniMediaDetailMatch = req.method === 'GET' && url.pathname.match(/^\/api\/animedia\/release\/(.+)$/);
+  if (aniMediaDetailMatch) {
     try {
-      const slug = jutsuDetailMatch[1];
-      const html = await jutsuFetch('/' + slug + '/');
+      const id = decodeURIComponent(aniMediaDetailMatch[1]).slice(0, 220);
+      const html = await aniMediaFetch('/anime-seriali/' + id + '.html');
       const titleMatch = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
-      const title = jutsuText(titleMatch ? titleMatch[1] : slug.replace(/-/g, ' '));
-      const descriptionMatch = html.match(/(?:Описание|Сюжет)[\s\S]{0,500}?<[^>]+>([\s\S]{40,1200}?)<\/(?:p|div)>/i);
-      const overview = descriptionMatch ? jutsuText(descriptionMatch[1]).slice(0, 1200) : '';
+      const title = aniMediaText(titleMatch ? titleMatch[1] : id.replace(/^\d+-/, '').replace(/-/g, ' '));
+      const descriptionMatch = html.match(/(?:Описание сюжета|Описание|Сюжет)[\s\S]{0,700}?<(?:p|div)\b[^>]*>([\s\S]{30,1800}?)<\/(?:p|div)>/i);
+      const overview = descriptionMatch ? aniMediaText(descriptionMatch[1]).slice(0, 1500) : '';
       const episodes = [];
-      const seenEpisodes = new Set();
-      const episodeRe = /<a\b([^>]*?)href\s*=\s*["'](\/[^"'?#]*?(?:episode|season-[^/"']+)[^"'?#]*\.html)["']([^>]*)>([\s\S]*?)<\/a>/gi;
+      const seen = new Set();
+      const episodeRe = /<a\b([^>]*?)href\s*=\s*["']([^"']+)["']([^>]*)>([\s\S]*?)<\/a>/gi;
       let ep;
       while ((ep = episodeRe.exec(html))) {
-        const href = ep[2];
-        if (seenEpisodes.has(href)) continue;
-        seenEpisodes.add(href);
-        const label = jutsuText(ep[4]) || 'Серия ' + (episodes.length + 1);
-        episodes.push({ number: episodes.length + 1, title: label, url: jutsuBase + href });
+        const label = aniMediaText(ep[4]);
+        const href = aniMediaAbsolute(ep[2]);
+        if (!label || !href || !/(серия|эпизод|episode|сезон|озвучк|смотреть)/i.test(label + ' ' + ep[2])) continue;
+        if (seen.has(href)) continue;
+        seen.add(href);
+        episodes.push({ number: episodes.length + 1, title: label.slice(0, 160), url: href });
       }
-      return json(200, { id: slug, title, overview, url: jutsuBase + '/' + slug + '/', episodes });
+      return json(200, { id, title, overview, url: aniMediaBase + '/anime-seriali/' + id + '.html', episodes });
     } catch (error) {
-      console.error('Jut.su detail error:', error);
-      return json(502, { error: 'Не удалось загрузить страницы и серии Jut.su. ' + String(error?.message || '') });
+      console.error('AniMedia detail error:', error);
+      return json(502, { error: 'Не удалось загрузить страницу AniMedia. ' + String(error?.message || '') });
     }
   }
   if (req.method === 'GET' && url.pathname === '/api/movies') {
