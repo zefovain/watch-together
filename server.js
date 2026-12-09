@@ -288,11 +288,11 @@ const server = http.createServer(async (req, res) => {
         // (unquoted keys / single-quoted values) rather than strict JSON.
         // Normalize only this data structure; never evaluate remote script text.
         let normalized = String(rawParams).trim()
-          .replace(/([{,]\\s*)([A-Za-z_$][\\w$]*)\\s*:/g, '$1"$2":')
-          .replace(/'((?:\\\\.|[^'\\\\])*)'/g, (_match, value) =>
-            JSON.stringify(value.replace(/\\\\'/g, "'").replace(/\\\\\\\\/g, "\\\\"))
+          .replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":')
+          .replace(/'((?:\\.|[^'\\])*)'/g, (_match, value) =>
+            JSON.stringify(value.replace(/\\'/g, "'").replace(/\\\\/g, "\\"))
           )
-          .replace(/,\\s*([}\\]])/g, '$1');
+          .replace(/,\s*([}\]])/g, '$1');
         try {
           params = JSON.parse(normalized);
         } catch (normalizedError) {
