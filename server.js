@@ -182,18 +182,34 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/anilibria') {
     try {
       const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
-      const page = Math.max(1, Math.min(20, Number(url.searchParams.get('page')) || 1));
-      const raw = q
-        ? await aniJson('/app/search/releases?query=' + encodeURIComponent(q))
-        : await aniJson('/anime/releases/latest?limit=20');
-      const data = aniData(raw);
-      const list = Array.isArray(data) ? data : (data?.items || data?.releases || []);
+      const page = Math.max(1, Math.min(2000, Number(url.searchParams.get('page')) || 1));
+      let list = [];
+      let totalPages = 1;
+      if (q) {
+        // The quick-search endpoint is intentionally capped at about 20 matches.
+        const raw = await aniJson('/app/search/releases?query=' + encodeURIComponent(q));
+        const data = aniData(raw);
+        list = Array.isArray(data) ? data : (data?.items || data?.releases || []);
+      } else {
+        // Browse the complete AniLibria catalog instead of only the latest releases.
+        const catalogUrl = new URL(aniBase + '/anime/catalog/releases');
+        catalogUrl.searchParams.set('page', String(page));
+        catalogUrl.searchParams.set('limit', '20');
+        const response = await fetch(catalogUrl, {
+          headers: { 'Accept': 'application/json', 'User-Agent': 'WatchTogether/1.0' },
+          signal: AbortSignal.timeout(12000)
+        });
+        if (!response.ok) throw new Error('AniLibria API ответил: HTTP ' + response.status);
+        const catalog = await response.json();
+        list = Array.isArray(catalog?.data) ? catalog.data : [];
+        totalPages = Number(catalog?.meta?.pagination?.total_pages) || 1;
+      }
       return json(200, {
-        page, total_pages: 1,
+        page, total_pages: totalPages,
         results: list.map(aniRelease)
       });
     } catch (error) {
-      console.error('AniLibria search error:', error);
+      console.error('AniLibria catalog error:', error);
       return json(502, { error: 'Не удалось загрузить каталог AniLibria. ' + String(error?.message || '') });
     }
   }
