@@ -246,6 +246,119 @@ const server = http.createServer(async (req, res) => {
       return json(502, { error: 'Не удалось получить видео серии AniLibria. ' + String(error?.message || '') });
     }
   }
+  // Resolve Kodik embeds to a direct HLS stream for the synchronized local player.
+  const kodikDecode = value => {
+    const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    for(let shift=0;shift<26;shift++){
+      const shifted=String(value).replace(/[A-Za-z]/g,ch=>{
+        const pos=alphabet.indexOf(ch.toUpperCase());
+        const decoded=alphabet[(pos+shift)%26];
+        return ch===ch.toLowerCase()?decoded.toLowerCase():decoded;
+      });
+      try{
+        const decoded=Buffer.from(shifted,'base64').toString('utf8');
+        if(decoded.startsWith('//')||decoded.startsWith('http'))return decoded.startsWith('//')?'https:'+decoded:decoded;
+      }catch{}
+    }
+    throw new Error('Не удалось расшифровать ссылку Kodik');
+  };
+  if(req.method==='GET' && url.pathname==='/api/kodik/resolve'){
+    try{
+      const embedUrl=String(url.searchParams.get('url')||'');
+      const embed=new URL(embedUrl);
+      const parts=embed.pathname.split('/').filter(Boolean);
+      if(embed.protocol!=='https:'||embed.hostname!=='kodikplayer.com'||parts.length<3||!['serial','seria','video','episode'].includes(parts[0])||!parts.slice(1).every(x=>/^[\w-]+$/.test(x))){
+        return json(400,{error:'Некорректная ссылка Kodik'});
+      }
+      const pageResponse=await fetch(embed.href,{headers:{'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36','Referer':'https://animego.work/','Accept-Language':'ru-RU,ru;q=0.9'},signal:AbortSignal.timeout(15000)});
+      if(!pageResponse.ok)throw new Error('Kodik embed ответил: HTTP '+pageResponse.status);
+      const page=await pageResponse.text();
+      const rawParams=(page.match(/urlParams\s*=\s*['"]([\s\S]*?)['"]/)||[])[1];
+      if(!rawParams)throw new Error('Kodik не передал подписи urlParams');
+      const params=JSON.parse(rawParams);
+      const video={};
+      for(const match of page.matchAll(/\.(type|hash|id)\s*=\s*['"]([^'"]+)['"]/g))if(!video[match[1]])video[match[1]]=match[2];
+      if(!video.type||!video.hash||!video.id)throw new Error('В странице Kodik не найдены данные серии');
+      const scriptPath=(page.match(/['"]((?:\/assets\/js\/app\.player[^'"]+|\/assets\/js\/[^'"]+\.js))['"]/i)||[])[1];
+      if(!scriptPath)throw new Error('Не найден скрипт видеоплеера Kodik');
+      const scriptResponse=await fetch(new URL(scriptPath,embed.origin),{headers:{'User-Agent':'Mozilla/5.0','Referer':embed.href},signal:AbortSignal.timeout(12000)});
+      if(!scriptResponse.ok)throw new Error('Не удалось загрузить скрипт Kodik');
+      const script=await scriptResponse.text();
+      const encodedPath=(script.match(/url:\s*atob\(["']([^"']+)["']\)/)||[])[1];
+      if(!encodedPath)throw new Error('В скрипте Kodik не найден адрес API');
+      const postPath=Buffer.from(encodedPath,'base64').toString('utf8');
+      if(!postPath.startsWith('/'))throw new Error('Kodik вернул неизвестный адрес API');
+      const postData=new URLSearchParams({
+        hash:video.hash,id:video.id,type:video.type,d:String(params.d||''),d_sign:String(params.d_sign||''),
+        pd:String(params.pd||''),pd_sign:String(params.pd_sign||''),
+        ref:decodeURIComponent(String(params.ref||'')),ref_sign:String(params.ref_sign||''),
+        bad_user:'true',cdn_is_working:'true'
+      });
+      const answer=await fetch(new URL(postPath,embed.origin),{method:'POST',headers:{
+        'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36',
+        'Content-Type':'application/x-www-form-urlencoded','Referer':embed.href,'Origin':embed.origin,
+        'X-Requested-With':'XMLHttpRequest','Accept':'application/json, text/javascript, */*; q=0.01'
+      },body:postData,signal:AbortSignal.timeout(15000)});
+      if(!answer.ok)throw new Error('Kodik API ответил: HTTP '+answer.status);
+      const data=await answer.json();
+      const variants=Object.entries(data?.links||{}).sort((a,b)=>Number(b[0])-Number(a[0]));
+      let stream='';
+      for(const [,items] of variants){
+        const src=items?.[0]?.src;
+        if(!src)continue;
+        stream=/^https?:\/\//i.test(src)||src.startsWith('//')?src:kodikDecode(src);
+        break;
+      }
+      if(!stream)throw new Error(data?.error||'Kodik не вернул видеопоток');
+      const streamUrl=new URL(stream.startsWith('//')?'https:'+stream:stream);
+      if(streamUrl.protocol!=='https:'||!(streamUrl.hostname==='solodcdn.com'||streamUrl.hostname.endsWith('.solodcdn.com'))){
+        throw new Error('Kodik вернул неподдерживаемый видеосервер: '+streamUrl.hostname);
+      }
+      if(!streamUrl.pathname.includes(':hls:manifest.m3u8'))throw new Error('Kodik не вернул HLS-плейлист');
+      const proxyUrl='https://watchtogether-0hhl.onrender.com/api/kodik/proxy?u='+encodeURIComponent(streamUrl.href);
+      res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','access-control-allow-origin':origin||PUBLIC_ORIGIN,'vary':'Origin'});
+      return res.end(JSON.stringify({url:proxyUrl,quality:'auto'}));
+    }catch(error){
+      console.error('Kodik resolve error:',error?.message||error);
+      return json(502,{error:'Не удалось подключить общий видеоплеер Kodik: '+String(error?.message||error)});
+    }
+  }
+  if((req.method==='GET'||req.method==='HEAD') && url.pathname==='/api/kodik/proxy'){
+    try{
+      const target=new URL(String(url.searchParams.get('u')||''));
+      if(target.protocol!=='https:'||!(target.hostname==='solodcdn.com'||target.hostname.endsWith('.solodcdn.com'))||target.href.length>4096){
+        res.writeHead(400);return res.end('Invalid Kodik stream URL');
+      }
+      const headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36','Referer':'https://kodikplayer.com/','Origin':'https://kodikplayer.com'};
+      if(req.headers.range)headers.Range=req.headers.range;
+      const upstream=await fetch(target.href,{method:req.method,headers,signal:AbortSignal.timeout(30000)});
+      const contentType=upstream.headers.get('content-type')||'application/octet-stream';
+      const outHeaders={'content-type':contentType,'cache-control':'no-store','access-control-allow-origin':origin||PUBLIC_ORIGIN,'access-control-allow-headers':'Range','access-control-expose-headers':'Content-Length,Content-Range,Accept-Ranges'};
+      for(const key of ['content-length','content-range','accept-ranges'])if(upstream.headers.get(key))outHeaders[key]=upstream.headers.get(key);
+      if(!upstream.ok){res.writeHead(upstream.status,outHeaders);return res.end()}
+      if(/mpegurl|\.m3u8/i.test(contentType)||/manifest\.m3u8/i.test(target.pathname)){
+        let playlist=await upstream.text();
+        const proxy=u=>'https://watchtogether-0hhl.onrender.com/api/kodik/proxy?u='+encodeURIComponent(new URL(u,target).href);
+        playlist=playlist.split(/\r?\n/).map(line=>{
+          const trimmed=line.trim();
+          if(!trimmed)return line;
+          if(trimmed.startsWith('#'))return line.replace(/URI="([^"]+)"/g,(_m,value)=>'URI="'+proxy(value)+'"');
+          return proxy(trimmed);
+        }).join('\n');
+        outHeaders['content-type']='application/vnd.apple.mpegurl; charset=utf-8';
+        delete outHeaders['content-length'];
+        res.writeHead(200,outHeaders);return res.end(playlist);
+      }
+      res.writeHead(upstream.status,outHeaders);
+      if(req.method==='HEAD'||!upstream.body)return res.end();
+      require('stream').Readable.fromWeb(upstream.body).pipe(res);
+    }catch(error){
+      console.error('Kodik proxy error:',error?.message||error);
+      if(!res.headersSent){res.writeHead(502,{'content-type':'text/plain; charset=utf-8','access-control-allow-origin':origin||PUBLIC_ORIGIN});res.end('Kodik stream proxy error')}
+      else res.destroy(error);
+    }
+    return;
+  }
   // AnimeGO public catalog and player metadata.
   const animeGoBase = 'https://animego.work';
   const animeGoText = value => String(value || '').replace(/<script\b[\s\S]*?<\/script>/gi,' ')
@@ -673,7 +786,11 @@ function mediaFrom(input) {
   }
   if (input.kind === 'direct') {
     const url = safeText(input.url, 2048);
-    if (!validHttpsUrl(url) || !/\.(mp4|webm|m3u8|mov|m4v|ogv)(\?|#|$)/i.test(url)) return null;
+    if (!validHttpsUrl(url)) return null;
+    let parsed;
+    try { parsed = new URL(url); } catch { return null; }
+    const kodikProxy = parsed.hostname === 'watchtogether-0hhl.onrender.com' && parsed.pathname === '/api/kodik/proxy';
+    if (!kodikProxy && !/\.(mp4|webm|m3u8|mov|m4v|ogv)(\?|#|$)/i.test(url)) return null;
     return { kind: 'direct', url, title: safeText(input.title, 100) };
   }
   return null;
