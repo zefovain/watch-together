@@ -33,6 +33,9 @@ button,input{font:inherit}button{border:0;border-radius:12px;padding:11px 15px;c
 </style></head>
 <body><main class="wrap">
 <header class="top"><div class="brand"><div class="logo">✦</div><div><h1>WatchTogether</h1><p>Аниме, фильмы и вечера с друзьями</p></div></div><div class="status"><span class="dot" id="dot"></span><span id="status">Не подключено</span></div></header>
+<nav class="row" aria-label="Навигация" style="justify-content:flex-start">
+  <button class="secondary small" id="goCatalog" type="button">Каталог</button>
+</nav>
 <section class="panel"><div class="section-title">Твоя комната <span class="pill" id="roomLabel">не выбрана</span></div><div class="roomgrid"><input id="nickname" maxlength="20" placeholder="Твоё имя"><input id="room" maxlength="30" placeholder="Код комнаты"><button id="join">Войти</button><button class="secondary" id="invite">Пригласить</button></div><p class="hint">Создай свой код или введи код друга. Отправь приглашение — и смотрите одно видео вместе.</p></section>
 <section class="panel" id="catalog">
   <div class="section-title">Каталог <span class="pill">Аниме и фильмы</span></div>
@@ -174,6 +177,7 @@ async function openAniLibriaDetail(item){
   }
 }
 
+$('goCatalog').onclick=()=>{$('catalog').scrollIntoView({behavior:'smooth',block:'start'});};
 $('tabAnime').onclick=()=>setCatalogTab('anime');$('tabMovies').onclick=()=>setCatalogTab('movies');$('tabAniLibria').onclick=()=>setCatalogTab('anilibria');$('tabJutsu').onclick=()=>setCatalogTab('jutsu');
 $('catalogSearchBtn').onclick=searchCatalog;
 $('catalogSearch').addEventListener('keydown',e=>{if(e.key==='Enter')searchCatalog()});
