@@ -322,11 +322,11 @@ const server = http.createServer(async (req, res) => {
       const encodedPath=(script.match(/url:\s*atob\(["']([^"']+)["']\)/)||[])[1];
       if(!encodedPath)throw new Error('В скрипте Kodik не найден адрес API');
       const postPath=Buffer.from(encodedPath,'base64').toString('utf8');
-      if(!postPath.startsWith('/'))throw new Error('Kodik вернул неизвестный адрес API');
+      if(!postPath.startsWith('/')||postPath.startsWith('//'))throw new Error('Kodik вернул неизвестный адрес API');
       const postData=new URLSearchParams({
         hash:video.hash,id:video.id,type:video.type,d:String(params.d||''),d_sign:String(params.d_sign||''),
         pd:String(params.pd||''),pd_sign:String(params.pd_sign||''),
-        ref:decodeURIComponent(String(params.ref||'')),ref_sign:String(params.ref_sign||''),
+        ref:String(params.ref||''),ref_sign:String(params.ref_sign||''),
         bad_user:'true',cdn_is_working:'true'
       });
       const answer=await fetch(new URL(postPath,embed.origin),{method:'POST',headers:{
@@ -427,7 +427,7 @@ const server = http.createServer(async (req, res) => {
     if (!response.ok) throw new Error('AnimeGO ответил: HTTP '+response.status);
     return response.text();
   };
-  const animeGoAbsolute = value => { try { return new URL(value, animeGoBase).href; } catch { return ''; } };
+  const animeGoAbsolute = value => { try { const decoded=String(value||'').replace(/&amp;/gi,'&').replace(/&#38;|&#x26;/gi,'&').replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'"); return new URL(decoded, animeGoBase).href; } catch { return ''; } };
   const animeGoCards = html => {
     // Ignore navigation links before the page heading: they are not catalog cards.
     const heading = html.search(/<h1\b/i);
