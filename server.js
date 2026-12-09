@@ -528,6 +528,27 @@ function verifyTelegramInitData(initData) {
   const calculated = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
   try { return crypto.timingSafeEqual(Buffer.from(calculated, 'hex'), Buffer.from(hash, 'hex')); } catch { return false; }
 }
+function telegramUserIdFromInitData(initData) {
+  try {
+    if (!BOT_TOKEN || !verifyTelegramInitData(initData)) return null;
+    const raw = new URLSearchParams(initData).get('user');
+    const user = raw ? JSON.parse(raw) : null;
+    return Number.isSafeInteger(Number(user?.id)) && Number(user.id) > 0 ? Number(user.id) : null;
+  } catch { return null; }
+}
+async function sendTelegramMessage(chatId, text) {
+  if (!BOT_TOKEN) throw new Error('На сервере Render не настроен BOT_TOKEN');
+  const response = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+    signal: AbortSignal.timeout(10000)
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error(result.description || 'Telegram не принял сообщение');
+  return result;
+}
+
 function validHttpsUrl(value) {
   try { const u = new URL(value); return u.protocol === 'https:' && u.href.length <= 2048; } catch { return false; }
 }
@@ -572,8 +593,9 @@ server.on('upgrade', (req, socket, head) => {
 wss.on('connection', ws => {
   ws.id = crypto.randomBytes(8).toString('hex');
   ws.name = 'Гость';
+  ws.telegramUserId = null;
   ws.lastMessageAt = 0;
-  ws.on('message', raw => {
+  ws.on('message', async raw => {
     if (raw.length > 12 * 1024) return;
     let msg; try { msg = JSON.parse(raw.toString()); } catch { return; }
     const now = Date.now();
@@ -589,7 +611,7 @@ wss.on('connection', ws => {
       const room = getRoom(code);
       if (!room) return send(ws, 'error', { message: 'Сейчас слишком много активных комнат. Попробуйте позже.' });
       if (room.clients.size >= MAX_USERS_PER_ROOM) return send(ws, 'error', { message: 'В комнате достигнут лимит участников.' });
-      ws.room = room; ws.name = safeText(d.name, 20) || 'Гость'; room.clients.add(ws);
+      ws.room = room; ws.name = safeText(d.name, 20) || 'Гость'; ws.telegramUserId = telegramUserIdFromInitData(d.initData); room.clients.add(ws);
       send(ws, 'joined', { ...snapshot(room), clientId: ws.id });
       broadcast(room, 'members', snapshot(room).members);
       broadcast(room, 'system', { text: `${ws.name} присоединился(ась)` }, ws);
@@ -607,6 +629,24 @@ wss.on('connection', ws => {
       const time = Math.max(0, Math.min(Number(d.time) || 0, 60 * 60 * 24));
       room.playback = { time, paused: !!d.paused, updatedAt: Date.now() };
       broadcast(room, 'playback', room.playback, ws);
+    } else if (msg.type === 'finish-watch') {
+      if (!ws.telegramUserId) return send(ws, 'finish-result', { ok: false, message: 'Открой Mini App через Telegram-бота. Для отправки также нужен BOT_TOKEN на Render.' });
+      const title = safeText(d.title || room.media?.title || 'Просмотр', 180);
+      const time = Math.max(0, Math.min(Number(d.time) || 0, 60 * 60 * 24));
+      const seconds = Math.floor(time);
+      const hh = Math.floor(seconds / 3600);
+      const mm = Math.floor((seconds % 3600) / 60);
+      const ss = seconds % 60;
+      const timestamp = hh ? [hh, String(mm).padStart(2, '0'), String(ss).padStart(2, '0')].join(':') : String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+      const messageText = '📺 Последний просмотр в WatchTogether\n\n' + title + '\nОстановились на: ' + timestamp + '\nКомната: ' + room.code;
+      try {
+        await sendTelegramMessage(ws.telegramUserId, messageText);
+        send(ws, 'finish-result', { ok: true });
+        broadcast(room, 'system', { text: ws.name + ' завершил(а) просмотр и отправил(а) итог в Telegram' });
+      } catch (error) {
+        console.error('Telegram finish-watch error:', error?.message || error);
+        send(ws, 'finish-result', { ok: false, message: error?.message || 'Не удалось отправить сообщение. Сначала открой бота в Telegram.' });
+      }
     } else if (msg.type === 'chat') {
       const text = safeText(d.text, 500);
       if (text) broadcast(room, 'chat', { id: ws.id, name: ws.name, text, at: now });
