@@ -542,8 +542,11 @@ const server = http.createServer(async (req, res) => {
     try {
       const rawUrl=String(url.searchParams.get('url')||'');
       const episodeUrl=new URL(rawUrl);
-      if(episodeUrl.protocol!=='https:' || episodeUrl.origin!==new URL(animeGoBase).origin ||
-        !/^\/[a-zA-Z0-9_\-/]+(?:\.html)?$/.test(episodeUrl.pathname)) {
+      const animeGoOrigin=new URL(animeGoBase).origin;
+      if(episodeUrl.protocol!=='https:' || episodeUrl.origin!==animeGoOrigin ||
+        episodeUrl.username || episodeUrl.password || !episodeUrl.pathname.startsWith('/') ||
+        /[\\\\\\u0000-\\u001f]/.test(episodeUrl.pathname) ||
+        episodeUrl.pathname.split('/').some(part=>part==='..')) {
         return json(400,{error:'Некорректная ссылка серии AnimeGO'});
       }
       const html=await animeGoFetch(episodeUrl.pathname+episodeUrl.search);
