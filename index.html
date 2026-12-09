@@ -222,23 +222,32 @@ function createDirect(url){
   v.addEventListener('error',()=>{if($('video')===v)toast('Не удалось открыть видео. Проверьте доступность потока и подключение.')});
   $('player').append(v);
   if(!/\\.m3u8(\\?|#|$)/i.test(url)){v.src=url;return}
-  if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=url;v.load();return}
+  const nativeHls=!!v.canPlayType('application/vnd.apple.mpegurl');
+  const preferNativeHls=/iPhone|iPad|iPod|Macintosh/i.test(navigator.userAgent)&&nativeHls;
+  if(preferNativeHls){v.src=url;v.load();return}
   loadHlsLibrary().then(HlsClass=>{
     if($('video')!==v)return;
-    if(!HlsClass.isSupported()){toast('Этот браузер не поддерживает HLS-видео');return}
-    const h=new HlsClass({enableWorker:true,lowLatencyMode:false});
+    if(!HlsClass.isSupported()){
+      if(nativeHls){v.src=url;v.load();return}
+      toast('Этот браузер не поддерживает HLS-видео');return
+    }
+    const h=new HlsClass({enableWorker:false,lowLatencyMode:false,manifestLoadingMaxRetry:2,levelLoadingMaxRetry:2,fragLoadingMaxRetry:2});
     v._hls=h;
+    let mediaRecoveryUsed=false;
     h.on(HlsClass.Events.ERROR,(_event,data)=>{
       if($('video')!==v||!data.fatal)return;
-      if(data.type===HlsClass.ErrorTypes.NETWORK_ERROR){h.startLoad();return}
-      if(data.type===HlsClass.ErrorTypes.MEDIA_ERROR){h.recoverMediaError();return}
-      toast('Ошибка HLS-потока. Попробуйте перезагрузить серию.');
+      if(data.type===HlsClass.ErrorTypes.MEDIA_ERROR&&!mediaRecoveryUsed){mediaRecoveryUsed=true;h.recoverMediaError();return}
+      toast('Не удалось загрузить поток AniLibria ('+(data.details||data.type||'ошибка HLS')+'). Попробуйте выбрать серию ещё раз.');
       h.destroy();
     });
     h.on(HlsClass.Events.MANIFEST_PARSED,()=>{if($('video')===v)updateTime()});
     h.loadSource(url);
     h.attachMedia(v);
-  }).catch(error=>{if($('video')===v)toast(error.message||'Не удалось подключить HLS-плеер')});
+  }).catch(error=>{
+    if($('video')!==v)return;
+    if(nativeHls){v.src=url;v.load();return}
+    toast(error.message||'Не удалось подключить HLS-плеер')
+  });
 }
 function setMedia(m,fromServer=false){if(!m)return;media=m;lastPlayback={time:0,paused:true,updatedAt:Date.now()};if(m.kind==='youtube')createYouTube(m.id);else createDirect(m.url);$('mediaUrl').value=m.kind==='youtube'?'https://youtu.be/'+m.id:m.url;if(!fromServer)send('set-media',{media:m});chatLine('Система',(m.title||'Новое видео')+' загружено',false,true)}
 function parseMedia(raw){let u;try{u=new URL(raw)}catch{return null}if(u.protocol!=='https:')return null;let id='';if(u.hostname==='youtu.be')id=u.pathname.slice(1);else if(/(^|\.)youtube\.com$/.test(u.hostname))id=u.searchParams.get('v')||(u.pathname.match(/\/(?:embed|shorts|live)\/([\w-]{11})/)||[])[1]||'';if(/^[\w-]{11}$/.test(id))return{kind:'youtube',id,title:'YouTube'};if(/\.(mp4|webm|m3u8|mov|m4v|ogv)(\?|#|$)/i.test(u.href))return{kind:'direct',url:u.href,title:'Видео по ссылке'};return null}
