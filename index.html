@@ -138,16 +138,21 @@ async function openAnimeGoDetail(item){
     const players=data.players||[];
     panel.innerHTML='<img src="'+catalogEscape(item.poster||'')+'" alt="" onerror="this.style.visibility=\'hidden\'"><div><h2>'+catalogEscape(data.title||item.title||'Аниме')+'</h2><p>'+catalogEscape(data.overview||'')+'</p><p>Выбери доступный плеер. Если ссылка поддерживается общим плеером, видео загрузится в комнате.</p><button class="secondary small" id="closeAnimeGoDetail" type="button">Назад к каталогу</button></div><div class="episode-list"><b>Источники видео AnimeGO</b>'+(players.length?players.map((p,i)=>'<div class="episode-item"><span>'+catalogEscape(p.label||('Плеер '+(i+1)))+' · '+catalogEscape(p.host||'внешний плеер')+'</span><button class="small animego-player" data-index="'+i+'" type="button">Загрузить</button></div>').join(''):'<p>Плееры на странице не найдены.</p>')+'</div>';
     $('closeAnimeGoDetail').onclick=()=>panel.classList.add('hidden');
-    panel.querySelectorAll('.animego-player').forEach(button=>button.onclick=()=>{
+    panel.onclick=(event)=>{
+      const button=event.target.closest('.animego-player');
+      if(!button)return;
+      event.preventDefault();
+      event.stopPropagation();
       const player=players[Number(button.dataset.index)];
+      if(!player){toast('Не удалось определить выбранный источник AnimeGO');return}
       const parsed=parseMedia(player.url||'');
-      if(!parsed){toast('Этот тип плеера пока не подключён к общему видеоплееру. Сейчас проверяем поддержку источников AnimeGO.');return}
+      if(!parsed){toast('Этот источник ('+(player.host||'внешний плеер')+') пока не поддерживается общим плеером.');return}
       parsed.title=(data.title||item.title||'Аниме')+' — '+(player.label||'AnimeGO');
-      $('mediaUrl').value=player.url;
-      if(!ws||ws.readyState!==WebSocket.OPEN){toast('Сначала войди в комнату');return}
+      $('mediaUrl').value=player.url||'';
+      if(!ws||ws.readyState!==WebSocket.OPEN){toast('Сначала войди в комнату, затем нажми «Загрузить» ещё раз.');return}
       setMedia(parsed);
       $('player').scrollIntoView({behavior:'smooth',block:'center'});
-    });
+    };
   }catch(error){
     panel.innerHTML='<div class="catalog-state">'+catalogEscape(error.message||'Ошибка загрузки AnimeGO')+'</div><button class="secondary small" id="closeAnimeGoDetail" type="button">Закрыть</button>';
     $('closeAnimeGoDetail').onclick=()=>panel.classList.add('hidden');
