@@ -264,29 +264,28 @@ const server = http.createServer(async (req, res) => {
   const animeGoAbsolute = value => { try { return new URL(value, animeGoBase).href; } catch { return ''; } };
   const animeGoCards = html => {
     // Ignore navigation links before the page heading: they are not catalog cards.
-    const heading = html.search(/<h1\\b/i);
+    const heading = html.search(/<h1\b/i);
     const pageHtml = heading >= 0 ? html.slice(heading) : html;
     const found = new Map();
-    const re = /<a\\b([^>]*?)href\\s*=\\s*["']([^"'#?]+\\.html(?:\\?[^"']*)?)["']([^>]*)>([\\s\\S]*?)<\\/a>/gi;
+    const re = /<a\b([^>]*?)href\s*=\s*["']([^"'#?]+\.html(?:\?[^"']*)?)["']([^>]*)>([\s\S]*?)<\/a>/gi;
     let m, previousEnd = 0;
     while ((m = re.exec(pageHtml))) {
       const href = m[2];
       if (!href || /^(?:javascript:|#)/i.test(href)) continue;
       const title = animeGoText(m[4]);
       const url = animeGoAbsolute(href);
-      const id = url.replace(animeGoBase + '/', '').replace(/\\.html(?:\\?.*)?$/, '');
+      const id = url.replace(animeGoBase + '/', '').replace(/\.html(?:\?.*)?$/, '');
       if (!title || title.length < 2 || title.length > 180 || !id || found.has(id)) {
         previousEnd = re.lastIndex;
         continue;
       }
-      // A poster is usually placed immediately before its title link in the same card.
-      // Only inspect markup since the previous release link, never a large page-wide window.
+      // Only inspect markup since the previous release link, not a page-wide window.
       const cardChunk = pageHtml.slice(previousEnd, re.lastIndex);
-      const images = [...cardChunk.matchAll(/<img\\b[^>]*>/gi)];
+      const images = [...cardChunk.matchAll(/<img\b[^>]*>/gi)];
       let poster = '';
       if (images.length) {
         const attrs = images[images.length - 1][0];
-        const imageSrc = (attrs.match(/\\b(?:data-src|data-original|data-lazy-src|src)\\s*=\\s*["']([^"']+)["']/i) || [])[1];
+        const imageSrc = (attrs.match(/\b(?:data-src|data-original|data-lazy-src|src)\s*=\s*["']([^"']+)["']/i) || [])[1];
         if (imageSrc && !/^data:/i.test(imageSrc)) poster = animeGoAbsolute(imageSrc.startsWith('//') ? 'https:' + imageSrc : imageSrc);
       }
       found.set(id, { id, title, poster, url });
