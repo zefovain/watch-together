@@ -248,11 +248,11 @@ const server = http.createServer(async (req, res) => {
   }
   // AnimeGO public catalog and player metadata.
   const animeGoBase = 'https://animego.work';
-  const animeGoText = value => String(value || '').replace(/<script\\b[\\s\\S]*?<\\/script>/gi,' ')
-    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi,' ').replace(/<[^>]*>/g,' ')
+  const animeGoText = value => String(value || '').replace(/<script\b[\s\S]*?<\/script>/gi,' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi,' ').replace(/<[^>]*>/g,' ')
     .replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/gi,'&').replace(/&quot;/gi,'"')
     .replace(/&#39;|&apos;/gi,"'").replace(/&lt;/gi,'<').replace(/&gt;/gi,'>')
-    .replace(/\\s+/g,' ').trim();
+    .replace(/\s+/g,' ').trim();
   const animeGoFetch = async path => {
     const response = await fetch(animeGoBase + path, {
       headers: { 'User-Agent':'Mozilla/5.0 (compatible; WatchTogether/1.0)', 'Accept-Language':'ru-RU,ru;q=0.9' },
@@ -264,7 +264,7 @@ const server = http.createServer(async (req, res) => {
   const animeGoAbsolute = value => { try { return new URL(value, animeGoBase).href; } catch { return ''; } };
   const animeGoCards = html => {
     const found = new Map();
-    const re = /<a\\b([^>]*?)href\\s*=\\s*["']([^"'#?]+\\.html(?:\\?[^"']*)?)["']([^>]*)>([\\s\\S]*?)<\\/a>/gi;
+    const re = /<a\b([^>]*?)href\s*=\s*["']([^"'#?]+\.html(?:\?[^"']*)?)["']([^>]*)>([\s\S]*?)<\/a>/gi;
     let m;
     while ((m=re.exec(html))) {
       const href=m[2];
@@ -272,10 +272,10 @@ const server = http.createServer(async (req, res) => {
       const title=animeGoText(m[4]);
       if (!title || title.length<2 || title.length>180) continue;
       const context=html.slice(Math.max(0,m.index-1400),Math.min(html.length,re.lastIndex+500));
-      const image=context.match(/<img\\b[^>]*?(?:src|data-src|data-original)\\s*=\\s*["']([^"']+)["']/i);
+      const image=context.match(/<img\b[^>]*?(?:src|data-src|data-original)\s*=\s*["']([^"']+)["']/i);
       const poster=image?animeGoAbsolute(image[1]):'';
       const url=animeGoAbsolute(href);
-      const id=url.replace(animeGoBase+'/','').replace(/\\.html(?:\\?.*)?$/,'');
+      const id=url.replace(animeGoBase+'/','').replace(/\.html(?:\?.*)?$/,'');
       if (!found.has(id)) found.set(id,{id,title,poster,url});
     }
     return [...found.values()];
@@ -288,35 +288,35 @@ const server = http.createServer(async (req, res) => {
       const html=await animeGoFetch(path);
       let results=animeGoCards(html);
       if(q && !results.length) results=animeGoCards(await animeGoFetch('/')).filter(x=>x.title.toLocaleLowerCase('ru').includes(q.toLocaleLowerCase('ru')));
-      const pages=[...html.matchAll(/(?:\\/page\\/|[?&](?:cstart|page)=)(\\d+)/gi)].map(x=>Number(x[1])).filter(Number.isFinite);
+      const pages=[...html.matchAll(/(?:\/page\/|[?&](?:cstart|page)=)(\d+)/gi)].map(x=>Number(x[1])).filter(Number.isFinite);
       return json(200,{page,total_pages:Math.max(page,...pages,1),results});
     } catch(error) {
       console.error('AnimeGO catalog error:',error);
       return json(502,{error:'Не удалось загрузить каталог AnimeGO. '+String(error?.message||'')});
     }
   }
-  const animeGoDetailMatch=req.method==='GET' && url.pathname.match(/^\\/api\\/animego\\/release\\/(.+)$/);
+  const animeGoDetailMatch=req.method==='GET' && url.pathname.match(/^\/api\/animego\/release\/(.+)$/);
   if(animeGoDetailMatch) {
     try {
-      const id=decodeURIComponent(animeGoDetailMatch[1]).replace(/^\\/+|\\/+$/g,'').slice(0,220);
+      const id=decodeURIComponent(animeGoDetailMatch[1]).replace(/^\/+|\/+$/g,'').slice(0,220);
       if(!/^[a-zA-Z0-9_-]+$/.test(id)) return json(400,{error:'Некорректный ID AnimeGO'});
       const html=await animeGoFetch('/'+id+'.html');
-      const titleMatch=html.match(/<h1\\b[^>]*>([\\s\\S]*?)<\\/h1>/i);
+      const titleMatch=html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
       const title=animeGoText(titleMatch?titleMatch[1]:id);
-      const descriptionMatch=html.match(/<div[^>]*class=["'][^"']*(?:description|full-text|text)[^"']*["'][^>]*>([\\s\\S]{30,3000}?)<\\/div>/i);
+      const descriptionMatch=html.match(/<div[^>]*class=["'][^"']*(?:description|full-text|text)[^"']*["'][^>]*>([\s\S]{30,3000}?)<\/div>/i);
       const overview=descriptionMatch?animeGoText(descriptionMatch[1]).slice(0,1500):'';
       const players=[];
       const seen=new Set();
-      const iframeRe=/<iframe\\b([^>]*)>/gi;
+      const iframeRe=/<iframe\b([^>]*)>/gi;
       let m;
       while((m=iframeRe.exec(html))) {
         const attrs=m[1];
-        const src=(attrs.match(/(?:data-src|src)\\s*=\\s*["']([^"']+)["']/i)||[])[1];
+        const src=(attrs.match(/(?:data-src|src)\s*=\s*["']([^"']+)["']/i)||[])[1];
         if(!src) continue;
         const playerUrl=animeGoAbsolute(src.startsWith('//')?'https:'+src:src);
-        if(!playerUrl || !/^https:\\/\\//i.test(playerUrl) || seen.has(playerUrl)) continue;
+        if(!playerUrl || !/^https:\/\//i.test(playerUrl) || seen.has(playerUrl)) continue;
         seen.add(playerUrl);
-        const label=(attrs.match(/title\\s*=\\s*["']([^"']+)["']/i)||[])[1]||('Плеер '+(players.length+1));
+        const label=(attrs.match(/title\s*=\s*["']([^"']+)["']/i)||[])[1]||('Плеер '+(players.length+1));
         players.push({label:animeGoText(label),url:playerUrl,host:new URL(playerUrl).hostname});
       }
       return json(200,{id,title,overview,url:animeGoBase+'/'+id+'.html',players});
