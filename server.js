@@ -388,7 +388,22 @@ const server = http.createServer(async (req, res) => {
       }
       const headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36','Referer':'https://kodikplayer.com/','Origin':'https://kodikplayer.com'};
       if(req.headers.range)headers.Range=req.headers.range;
-      const upstream=await fetch(target.href,{method:req.method,headers,signal:AbortSignal.timeout(30000)});
+      // Apply the timeout only while establishing the upstream connection.
+      // A video response may legitimately remain open for much longer than 30 seconds.
+      const upstreamController = new AbortController();
+      const upstreamTimer = setTimeout(() => upstreamController.abort(
+        new DOMException('Kodik connection timed out', 'TimeoutError')
+      ), 15000);
+      let upstream;
+      try {
+        upstream = await fetch(target.href, {
+          method: req.method,
+          headers,
+          signal: upstreamController.signal
+        });
+      } finally {
+        clearTimeout(upstreamTimer);
+      }
       const contentType=upstream.headers.get('content-type')||'application/octet-stream';
       const outHeaders={'content-type':contentType,'cache-control':'no-store','access-control-allow-origin':origin||PUBLIC_ORIGIN,'access-control-allow-headers':'Range','access-control-expose-headers':'Content-Length,Content-Range,Accept-Ranges'};
       for(const key of ['content-length','content-range','accept-ranges'])if(upstream.headers.get(key))outHeaders[key]=upstream.headers.get(key);
@@ -408,11 +423,21 @@ const server = http.createServer(async (req, res) => {
       }
       res.writeHead(upstream.status,outHeaders);
       if(req.method==='HEAD'||!upstream.body)return res.end();
-      require('stream').Readable.fromWeb(upstream.body).pipe(res);
+      // pipeline() forwards stream errors and prevents an aborted upstream body
+      // from becoming an unhandled Readable 'error' event.
+      const { pipeline } = require('stream/promises');
+      const { Readable } = require('stream');
+      await pipeline(Readable.fromWeb(upstream.body), res);
     }catch(error){
       console.error('Kodik proxy error:',error?.message||error);
-      if(!res.headersSent){res.writeHead(502,{'content-type':'text/plain; charset=utf-8','access-control-allow-origin':origin||PUBLIC_ORIGIN});res.end('Kodik stream proxy error')}
-      else res.destroy(error);
+      if(!res.headersSent){
+        res.writeHead(502,{'content-type':'text/plain; charset=utf-8','access-control-allow-origin':origin||PUBLIC_ORIGIN});
+        res.end('Kodik stream proxy error');
+      } else if (!res.destroyed) {
+        // The headers may already be sent; close this response without
+        // re-emitting the upstream stream error on the server process.
+        res.destroy();
+      }
     }
     return;
   }
