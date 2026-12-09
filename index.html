@@ -206,7 +206,7 @@ async function openAniLibriaDetail(item){
 }
 
 $('goCatalog').onclick=()=>{$('catalog').scrollIntoView({behavior:'smooth',block:'start'});};
-$('tabAnime').onclick=()=>setCatalogTab('anime');$('tabMovies').onclick=()=>setCatalogTab('movies');$('tabAniLibria').onclick=()=>setCatalogTab('anilibria');$('tabAnimeGo').onclick=()=>setCatalogTab('animego');$('tabAniMedia').onclick=()=>setCatalogTab('animedia');
+$('tabAnime').onclick=()=>setCatalogTab('anime');$('tabMovies').onclick=()=>setCatalogTab('movies');$('tabAniLibria').onclick=()=>setCatalogTab('anilibria');$('tabAnimeGo').onclick=()=>setCatalogTab('animego');
 $('catalogSearchBtn').onclick=searchCatalog;
 $('catalogSearch').addEventListener('keydown',e=>{if(e.key==='Enter')searchCatalog()});
 $('catalogMore').onclick=()=>{if(!catalogBusy){catalogPage++;loadCatalog(true)}};
