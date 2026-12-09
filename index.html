@@ -317,7 +317,23 @@ function setMedia(m,fromServer=false){if(!m)return;media=m;lastPlayback={time:0,
 function parseMedia(raw){let value=String(raw||'').trim();const embedded=value.match(/(?:data-src|src)\s*=\s*["']([^"']+)["']/i);if(embedded)value=embedded[1].trim();if(value.startsWith('//'))value='https:'+value;let u;try{u=new URL(value)}catch{return null}if(u.protocol!=='https:')return null;let id='';if(u.hostname==='youtu.be')id=u.pathname.slice(1);else if(/(^|\.)youtube\.com$/.test(u.hostname))id=u.searchParams.get('v')||(u.pathname.match(/\/(?:embed|shorts|live)\/([\w-]{11})/)||[])[1]||'';if(/^[\w-]{11}$/.test(id))return{kind:'youtube',id,title:'YouTube'};const kp=u.pathname.split('/').filter(Boolean);if(/(^|\.)kodikplayer\.com$/i.test(u.hostname)&&kp.length>=3&&['serial','seria'].includes(kp[0])&&/^[\w-]+$/.test(kp[1])&&/^[\w-]+$/.test(kp[2])&&kp.slice(3).every(part=>/^[\w-]+$/.test(part)))return{kind:'kodik',url:u.href,title:'Kodik VideoHUB'};if(/\.(mp4|webm|m3u8|mov|m4v|ogv)(\?|#|$)/i.test(u.href))return{kind:'direct',url:u.href,title:'Видео по ссылке'};return null}
 function join(){room=cleanRoom($('room').value)||'main';name=$('nickname').value.trim().slice(0,20)||'Гость';$('room').value=room;$('roomLabel').textContent=room;manuallyClosed=false;if(ws){try{ws.close()}catch{}}if(SERVER_URL.includes('YOUR-RENDER-SERVICE')){toast('Сначала укажи адрес WebSocket-сервера Render в docs/index.html');return}status('Подключение…');ws=new WebSocket(SERVER_URL);ws.onopen=()=>{status('Подключено',true);send('join',{room,name,initData:tg?.initData||''})};ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}const d=m.data||{};if(m.type==='joined'||m.type==='state'){clientId=d.clientId||clientId;renderMembers(d.members||[]);if(d.media){media=d.media;if(media.kind==='youtube')createYouTube(media.id);else createDirect(media.url);if(d.playback)applyPlayback(d.playback)}else showPlaceholder();if(m.type==='joined')chatLine('Система','Ты в комнате '+room,false,true)}else if(m.type==='members')renderMembers(d);else if(m.type==='media'){setMedia(d.media,true);toast((d.by||'Друг')+' загрузил видео')}else if(m.type==='playback')applyPlayback(d);else if(m.type==='chat')chatLine(d.name,d.text,d.id===clientId);else if(m.type==='system')chatLine('Система',d.text,false,true);else if(m.type==='finish-result')toast(d.ok?'Итог просмотра отправлен тебе в Telegram':(d.message||'Не удалось отправить сообщение в Telegram'));else if(m.type==='error')toast(d.message||'Ошибка сервера');else if(m.type==='cue'){if(d.action==='pause'){pauseAllLocal();toast((d.by||'Участник')+' предлагает паузу')}}};ws.onclose=()=>{status('Нет соединения');if(!manuallyClosed){clearTimeout(reconnectTimer);reconnectTimer=setTimeout(()=>{if(room)join()},2500)}};ws.onerror=()=>status('Ошибка соединения')}
 function pauseAllLocal(){if(media?.kind==='youtube'&&player&&ytReady)player.pauseVideo();else if(media?.kind!=='kodik')$('video')?.pause()}
-$('join').onclick=join;$('loadMedia').onclick=()=>{const m=parseMedia($('mediaUrl').value.trim());if(!m){toast('Нужна ссылка YouTube, Kodik VideoHUB или прямая HTTPS-ссылка на MP4 / HLS');return}if(!isConnected()){toast('Сначала войди в комнату');return}setMedia(m)};
+$('join').onclick=join;$('loadMedia').onclick=async()=>{
+  let m=parseMedia($('mediaUrl').value.trim());
+  if(!m){toast('Нужна ссылка YouTube, Kodik VideoHUB или прямая HTTPS-ссылка на MP4 / HLS');return}
+  if(!isConnected()){toast('Сначала войди в комнату');return}
+  if(m.kind==='kodik'){
+    const button=$('loadMedia');button.disabled=true;button.textContent='Подключаем…';
+    try{
+      const response=await fetch(CATALOG_API+'/kodik/resolve?url='+encodeURIComponent(m.url));
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||'Не удалось подключить Kodik');
+      m={kind:'direct',url:data.url,title:(m.title||'Kodik')+' · общий плеер'};
+      $('mediaUrl').value=m.url;
+    }catch(error){toast(error.message||'Не удалось получить видеопоток Kodik');return}
+    finally{button.disabled=false;button.textContent='Загрузить'}
+  }
+  setMedia(m)
+};
 $('invite').onclick=()=>{const link=APP_LINK.includes('YOUR_BOT_USERNAME')?location.href.split('?')[0]+'?room='+encodeURIComponent(room||$('room').value):APP_LINK+'?startapp='+encodeURIComponent(room||$('room').value);const share='https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent('Заходи смотреть вместе! Код комнаты: '+(room||$('room').value));if(tg?.openTelegramLink)tg.openTelegramLink(share);else window.open(share,'_blank','noopener')};
 $('finishWatch').onclick=()=>{
   if(!media)return toast('Сначала запусти аниме или фильм');
