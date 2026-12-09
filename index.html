@@ -43,13 +43,13 @@ button,input{font:inherit}button{border:0;border-radius:12px;padding:11px 15px;c
     <button class="active" id="tabAnime" type="button">Аниме</button>
     <button class="secondary" id="tabMovies" type="button">Фильмы</button>
     <button class="secondary" id="tabAniLibria" type="button">AniLibria</button>
-    <button class="secondary" id="tabJutsu" type="button">Jut.su</button>
+    <button class="secondary" id="tabAniMedia" type="button">AniMedia</button>
   </div>
   <div class="catalog-tools"><input id="catalogSearch" placeholder="Найти аниме или фильм…"><button id="catalogSearchBtn">Поиск</button></div>
   <div id="catalogGrid" class="catalog-grid"><div class="catalog-state">Загружаем каталог…</div></div>
   <section id="catalogDetail" class="catalog-detail hidden" aria-live="polite"></section>
   <div class="row" style="justify-content:center;margin-top:12px"><button class="secondary small" id="catalogMore" type="button">Показать ещё</button></div>
-  <p class="hint">Постеры и описания фильмов предоставляются TMDB. Аниме — Jikan / MyAnimeList. Каталог Jut.su показывает страницы и серии; просмотр открывается на сайте и может требовать Jutsu+.</p>
+  <p class="hint">Постеры и описания фильмов предоставляются TMDB. Аниме — Jikan / MyAnimeList. Каталог AniMedia показывает аниме и страницы серий. Просмотр пока открывается на сайте AniMedia.</p>
   <p class="hint">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
 </section>
 <div class="layout"><div class="maincol">
@@ -73,14 +73,14 @@ function setCatalogTab(kind){
   $('tabAnime').classList.toggle('active',kind==='anime');$('tabAnime').classList.toggle('secondary',kind!=='anime');
   $('tabMovies').classList.toggle('active',kind==='movies');$('tabMovies').classList.toggle('secondary',kind!=='movies');
   $('tabAniLibria').classList.toggle('active',kind==='anilibria');$('tabAniLibria').classList.toggle('secondary',kind!=='anilibria');
-  $('tabJutsu').classList.toggle('active',kind==='jutsu');$('tabJutsu').classList.toggle('secondary',kind!=='jutsu');
+  $('tabAniMedia').classList.toggle('active',kind==='animedia');$('tabAniMedia').classList.toggle('secondary',kind!=='animedia');
   $('catalogGrid').innerHTML='<div class="catalog-state">Загружаем…</div>';
   loadCatalog(false);
 }
 async function loadCatalog(append=false){
   if(catalogBusy)return;catalogBusy=true;
   const grid=$('catalogGrid');if(!append)grid.innerHTML='<div class="catalog-state">Загружаем каталог…</div>';
-  const endpoint=catalogKind==='movies'?'/movies':catalogKind==='anilibria'?'/anilibria':catalogKind==='jutsu'?'/jutsu':'/anime';
+  const endpoint=catalogKind==='movies'?'/movies':catalogKind==='anilibria'?'/anilibria':catalogKind==='animedia'?'/animedia':'/anime';
   const params=new URLSearchParams({page:String(catalogPage)});if(catalogQuery)params.set('q',catalogQuery);
   try{
     const response=await fetch(CATALOG_API+endpoint+'?'+params.toString());
@@ -95,7 +95,7 @@ async function loadCatalog(append=false){
       const href=catalogKind==='movies'?'https://www.themoviedb.org/movie/'+encodeURIComponent(item.id):item.url||'https://myanimelist.net/anime/'+encodeURIComponent(item.id);
       const card=document.createElement('article');card.className='catalog-card';
       card.innerHTML='<img loading="lazy" alt="" src="'+catalogEscape(poster)+'" onerror="this.style.visibility=\'hidden\'"><div class="catalog-info"><h3>'+title+'</h3><div class="catalog-meta">'+catalogEscape(meta||'')+'</div>'+(catalogKind!=='movies'?'<button class="small catalog-open" type="button">Подробнее</button>':'<a href="'+catalogEscape(href)+'" target="_blank" rel="noopener noreferrer">Подробнее</a>')+'</div>';
-      if(catalogKind!=='movies')card.querySelector('.catalog-open').onclick=()=>catalogKind==='anilibria'?openAniLibriaDetail(item):catalogKind==='jutsu'?openJutsuDetail(item):openAnimeDetail(item);
+      if(catalogKind!=='movies')card.querySelector('.catalog-open').onclick=()=>catalogKind==='anilibria'?openAniLibriaDetail(item):catalogKind==='animedia'?openAniMediaDetail(item):openAnimeDetail(item);
       grid.append(card);
     }
     $('catalogMore').classList.toggle('hidden',catalogPage>=Number(data.total_pages||1)||items.length===0);
@@ -126,21 +126,21 @@ async function openAnimeDetail(item){
 }
 
 
-async function openJutsuDetail(item){
+async function openAniMediaDetail(item){
   const panel=$('catalogDetail');
   panel.classList.remove('hidden');
-  panel.innerHTML='<div class="catalog-state">Загружаем сезоны и серии Jut.su…</div>';
+  panel.innerHTML='<div class="catalog-state">Загружаем информацию AniMedia…</div>';
   panel.scrollIntoView({behavior:'smooth',block:'start'});
   try{
-    const response=await fetch(CATALOG_API+'/jutsu/release/'+encodeURIComponent(item.id));
+    const response=await fetch(CATALOG_API+'/animedia/release/'+encodeURIComponent(item.id));
     const data=await response.json();
-    if(!response.ok)throw new Error(data.error||'Не удалось загрузить страницы Jut.su');
+    if(!response.ok)throw new Error(data.error||'Не удалось загрузить страницу AniMedia');
     const title=catalogEscape(data.title||item.title||'Аниме');
     const episodes=data.episodes||[];
-    panel.innerHTML='<img src="'+catalogEscape(item.poster||'')+'" alt="" onerror="this.style.visibility=\'hidden\'"><div><h2>'+title+'</h2><p>'+catalogEscape(data.overview||'Описание на странице Jut.su.')+'</p><p>Для просмотра открой серию на Jut.su. Если сайт запросит Jutsu+, подписка нужна на стороне сайта.</p><button class="secondary small" id="closeJutsuDetail" type="button">Назад к каталогу</button></div><div class="episode-list"><b>Список серий Jut.su</b>'+(episodes.length?episodes.map(ep=>'<div class="episode-item"><span>'+catalogEscape(ep.title||('Серия '+ep.number))+'</span><a href="'+catalogEscape(ep.url)+'" target="_blank" rel="noopener noreferrer">Открыть</a></div>').join(''):'<p>Не удалось автоматически получить список серий. Открой страницу тайтла на Jut.su.</p>')+'</div>';
+    panel.innerHTML='<img src="'+catalogEscape(item.poster||'')+'" alt="" onerror="this.style.visibility=\'hidden\'"><div><h2>'+title+'</h2><p>'+catalogEscape(data.overview||'Описание на странице AniMedia.')+'</p><p>Для просмотра открой серию на AniMedia. Выбор озвучки доступен на сайте.</p><button class="secondary small" id="closeJutsuDetail" type="button">Назад к каталогу</button></div><div class="episode-list"><b>Список серий AniMedia</b>'+(episodes.length?episodes.map(ep=>'<div class="episode-item"><span>'+catalogEscape(ep.title||('Серия '+ep.number))+'</span><a href="'+catalogEscape(ep.url)+'" target="_blank" rel="noopener noreferrer">Открыть</a></div>').join(''):'<p>Не удалось автоматически получить список серий. Открой страницу тайтла на Jut.su.</p>')+'</div>';
     $('closeJutsuDetail').onclick=()=>{panel.classList.add('hidden');$('catalogGrid').scrollIntoView({behavior:'smooth',block:'start'})};
   }catch(error){
-    panel.innerHTML='<div class="catalog-state">'+catalogEscape(error.message||'Ошибка загрузки Jut.su')+'</div><button class="secondary small" id="closeJutsuDetail" type="button">Закрыть</button>';
+    panel.innerHTML='<div class="catalog-state">'+catalogEscape(error.message||'Ошибка загрузки AniMedia')+'</div><button class="secondary small" id="closeJutsuDetail" type="button">Закрыть</button>';
     $('closeJutsuDetail').onclick=()=>panel.classList.add('hidden');
   }
 }
@@ -178,7 +178,7 @@ async function openAniLibriaDetail(item){
 }
 
 $('goCatalog').onclick=()=>{$('catalog').scrollIntoView({behavior:'smooth',block:'start'});};
-$('tabAnime').onclick=()=>setCatalogTab('anime');$('tabMovies').onclick=()=>setCatalogTab('movies');$('tabAniLibria').onclick=()=>setCatalogTab('anilibria');$('tabJutsu').onclick=()=>setCatalogTab('jutsu');
+$('tabAnime').onclick=()=>setCatalogTab('anime');$('tabMovies').onclick=()=>setCatalogTab('movies');$('tabAniLibria').onclick=()=>setCatalogTab('anilibria');$('tabAniMedia').onclick=()=>setCatalogTab('animedia');
 $('catalogSearchBtn').onclick=searchCatalog;
 $('catalogSearch').addEventListener('keydown',e=>{if(e.key==='Enter')searchCatalog()});
 $('catalogMore').onclick=()=>{if(!catalogBusy){catalogPage++;loadCatalog(true)}};
