@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: watchtogether-server
+    name: watchtogether-0hhl
     runtime: node
     buildCommand: npm install
     startCommand: npm start
