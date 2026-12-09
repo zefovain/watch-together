@@ -151,6 +151,85 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/health' || url.pathname === '/') {
     return json(200, { ok: true, service: 'watchtogether', rooms: rooms.size, catalog: true });
   }
+  // AniLibria / AniLiberty public API v1 proxy
+  const aniBase = 'https://anilibria.top/api/v1';
+  const aniJson = async (path) => {
+    const response = await fetch(aniBase + path, {
+      headers: { 'Accept': 'application/json', 'User-Agent': 'WatchTogether/1.0' },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!response.ok) throw new Error('AniLibria API ответил: HTTP ' + response.status);
+    return response.json();
+  };
+  const aniData = body => body && body.data !== undefined ? body.data : body;
+  const aniImage = image => {
+    if (!image) return '';
+    if (typeof image === 'string') return image.startsWith('/') ? 'https://anilibria.top' + image : image;
+    const value = image.src || image.url || image.original || image.x512 || image.x256 || image.preview || '';
+    return value && value.startsWith('/') ? 'https://anilibria.top' + value : value;
+  };
+  const aniRelease = release => ({
+    id: release.id,
+    title: release.name?.main || release.name || 'Без названия',
+    originalTitle: release.name?.english || '',
+    overview: release.description || '',
+    poster: aniImage(release.poster),
+    year: release.year || '',
+    rating: release.rating?.average || 0,
+    episodes: release.episodes_total || (release.episodes || []).length || null,
+    alias: release.alias || ''
+  });
+  if (req.method === 'GET' && url.pathname === '/api/anilibria') {
+    try {
+      const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+      const page = Math.max(1, Math.min(20, Number(url.searchParams.get('page')) || 1));
+      const raw = q
+        ? await aniJson('/app/search/releases?query=' + encodeURIComponent(q))
+        : await aniJson('/anime/releases/latest?limit=20');
+      const data = aniData(raw);
+      const list = Array.isArray(data) ? data : (data?.items || data?.releases || []);
+      return json(200, {
+        page, total_pages: 1,
+        results: list.map(aniRelease)
+      });
+    } catch (error) {
+      console.error('AniLibria search error:', error);
+      return json(502, { error: 'Не удалось загрузить каталог AniLibria. ' + String(error?.message || '') });
+    }
+  }
+  const aniReleaseMatch = req.method === 'GET' && url.pathname.match(/^\/api\/anilibria\/release\/([a-zA-Z0-9_-]+)$/);
+  if (aniReleaseMatch) {
+    try {
+      const raw = await aniJson('/anime/releases/' + encodeURIComponent(aniReleaseMatch[1]));
+      const release = aniData(raw);
+      if (!release || typeof release !== 'object') return json(404, { error: 'Аниме не найдено в AniLibria' });
+      return json(200, {
+        ...aniRelease(release),
+        episodes: (release.episodes || []).map(ep => ({
+          id: ep.id,
+          number: ep.ordinal,
+          title: ep.name || ep.name_english || '',
+          duration: ep.duration || 0
+        }))
+      });
+    } catch (error) {
+      console.error('AniLibria release error:', error);
+      return json(502, { error: 'Не удалось загрузить серии AniLibria. ' + String(error?.message || '') });
+    }
+  }
+  const aniEpisodeMatch = req.method === 'GET' && url.pathname.match(/^\/api\/anilibria\/episode\/([a-f0-9-]{36})$/i);
+  if (aniEpisodeMatch) {
+    try {
+      const raw = await aniJson('/anime/releases/episodes/' + encodeURIComponent(aniEpisodeMatch[1]));
+      const episode = aniData(raw);
+      const stream = episode?.hls_1080 || episode?.hls_720 || episode?.hls_480;
+      if (!stream || !validHttpsUrl(stream)) return json(404, { error: 'Для этой серии пока нет доступного HLS-видео' });
+      return json(200, { url: stream, title: episode.name || 'AniLibria' });
+    } catch (error) {
+      console.error('AniLibria episode error:', error);
+      return json(502, { error: 'Не удалось получить видео серии AniLibria. ' + String(error?.message || '') });
+    }
+  }
   if (req.method === 'GET' && url.pathname === '/api/movies') {
     if (!TMDB_API_KEY) return json(503, { error: 'Каталог фильмов временно недоступен: не настроен TMDB_API_KEY' });
     try {
