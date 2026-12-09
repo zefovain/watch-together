@@ -253,9 +253,11 @@ const server = http.createServer(async (req, res) => {
     .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&')
+    .replace(/&nbsp;|&#160;/gi, ' ').replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
     .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/\s+/g, ' ').trim();
   const jutsuFetch = async path => {
     const response = await fetch(jutsuBase + path, {
@@ -263,7 +265,19 @@ const server = http.createServer(async (req, res) => {
       signal: AbortSignal.timeout(15000)
     });
     if (!response.ok) throw new Error('Jut.su ответил: HTTP ' + response.status);
-    return response.text();
+    const bytes = await response.arrayBuffer();
+    const contentType = response.headers.get('content-type') || '';
+    const charset = (contentType.match(/charset\s*=\s*["']?([^;"'\s]+)/i) || [])[1] || 'utf-8';
+    let html;
+    try { html = new TextDecoder(charset).decode(bytes); }
+    catch { html = new TextDecoder('utf-8').decode(bytes); }
+    if ((html.match(/�/g) || []).length > 4) {
+      try {
+        const legacy = new TextDecoder('windows-1251').decode(bytes);
+        if ((legacy.match(/[А-Яа-яЁё]/g) || []).length > (html.match(/[А-Яа-яЁё]/g) || []).length) html = legacy;
+      } catch {}
+    }
+    return html;
   };
   if (req.method === 'GET' && url.pathname === '/api/jutsu') {
     try {
