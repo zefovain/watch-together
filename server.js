@@ -339,7 +339,7 @@ const server = http.createServer(async (req, res) => {
         'X-Requested-With':'XMLHttpRequest','Accept':'application/json, text/javascript, */*; q=0.01'
       },body:postData,signal:AbortSignal.timeout(15000)});
       const answerText = await answer.text();
-      if(!answer.ok)throw new Error('Kodik API ответил: HTTP '+answer.status+(answerText?' — '+answerText.slice(0,180).replace(/\\s+/g,' '):''));
+      if(!answer.ok)throw new Error('Kodik API ответил: HTTP '+answer.status+(answerText?' — '+answerText.slice(0,180).replace(/\s+/g,' '):''));
       let data;
       try {
         data = JSON.parse(answerText);
