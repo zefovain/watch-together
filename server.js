@@ -168,17 +168,21 @@ const server = http.createServer(async (req, res) => {
     const value = image.src || image.url || image.original || image.x512 || image.x256 || image.preview || '';
     return value && value.startsWith('/') ? 'https://anilibria.top' + value : value;
   };
-  const aniRelease = release => ({
-    id: release.id,
-    title: release.name?.main || release.name || 'Без названия',
-    originalTitle: release.name?.english || '',
-    overview: release.description || '',
-    poster: aniImage(release.poster),
-    year: release.year || '',
-    rating: release.rating?.average || 0,
-    episodes: release.episodes_total || (release.episodes || []).length || null,
-    alias: release.alias || ''
-  });
+  const aniRelease = release => {
+    const status = String(release.status?.value || release.status?.description || release.status || '').toLowerCase();
+    return {
+      id: release.id,
+      title: release.name?.main || release.name || 'Без названия',
+      originalTitle: release.name?.english || '',
+      overview: release.description || '',
+      poster: aniImage(release.poster),
+      year: release.year || '',
+      rating: release.rating?.average || 0,
+      episodes: release.episodes_total || (Array.isArray(release.episodes) ? release.episodes.length : 0) || null,
+      alias: release.alias || '',
+      isOngoing: !!(release.is_ongoing || release.is_airing || /ongoing|онгоинг|выходит|в эфире/.test(status))
+    };
+  };
   if (req.method === 'GET' && url.pathname === '/api/anilibria') {
     try {
       const q = String(url.searchParams.get('q') || '').trim().slice(0, 100);
@@ -221,12 +225,16 @@ const server = http.createServer(async (req, res) => {
       if (!release || typeof release !== 'object') return json(404, { error: 'Аниме не найдено в AniLibria' });
       return json(200, {
         ...aniRelease(release),
-        episodes: (release.episodes || []).map(ep => ({
-          id: ep.id,
-          number: ep.ordinal,
-          title: ep.name || ep.name_english || '',
-          duration: ep.duration || 0
-        }))
+        episodes: (Array.isArray(release.episodes) ? release.episodes :
+          Array.isArray(release.episodes?.data) ? release.episodes.data :
+          Array.isArray(release.episodes?.items) ? release.episodes.items : [])
+          .filter(ep => ep && ep.id)
+          .map(ep => ({
+            id: ep.id,
+            number: ep.ordinal ?? ep.episode ?? ep.sort_order ?? 0,
+            title: ep.name || ep.name_english || '',
+            duration: ep.duration || 0
+          }))
       });
     } catch (error) {
       console.error('AniLibria release error:', error);
@@ -446,7 +454,9 @@ const server = http.createServer(async (req, res) => {
         const imageSrc = (attrs.match(/\b(?:data-src|data-original|data-lazy-src|src)\s*=\s*["']([^"']+)["']/i) || [])[1];
         if (imageSrc && !/^data:/i.test(imageSrc)) poster = animeGoAbsolute(imageSrc.startsWith('//') ? 'https:' + imageSrc : imageSrc);
       }
-      found.set(id, { id, title, poster, url });
+      const cardText = animeGoText(cardChunk);
+      const isOngoing = /онгоинг|ongoing|выходит\s+(?:сейчас|еженедельно)|выходят\s+серии/i.test(cardText);
+      found.set(id, { id, title, poster, url, isOngoing });
       previousEnd = re.lastIndex;
     }
     return [...found.values()];
@@ -466,34 +476,82 @@ const server = http.createServer(async (req, res) => {
       return json(502,{error:'Не удалось загрузить каталог AnimeGO. '+String(error?.message||'')});
     }
   }
-  const animeGoDetailMatch=req.method==='GET' && url.pathname.match(/^\/api\/animego\/release\/(.+)$/);
+  const animeGoExtractPlayers = html => {
+    const players = [];
+    const seen = new Set();
+    const iframeRe = /<iframe\\b([^>]*)>/gi;
+    let match;
+    while ((match = iframeRe.exec(html))) {
+      const attrs = match[1];
+      const src = (attrs.match(/(?:data-src|data-lazy-src|src)\\s*=\\s*["']([^"']+)["']/i) || [])[1];
+      if (!src) continue;
+      const playerUrl = animeGoAbsolute(src.startsWith('//') ? 'https:' + src : src);
+      if (!playerUrl || !/^https:\\/\\//i.test(playerUrl) || seen.has(playerUrl)) continue;
+      seen.add(playerUrl);
+      const label = (attrs.match(/title\\s*=\\s*["']([^"']+)["']/i) || [])[1] || ('Плеер ' + (players.length + 1));
+      players.push({ label: animeGoText(label), url: playerUrl, host: new URL(playerUrl).hostname });
+    }
+    return players;
+  };
+  const animeGoExtractEpisodes = (html, releaseId) => {
+    const found = new Map();
+    const linkRe = /<a\\b([^>]*)href\\s*=\\s*["']([^"'<>]+)["']([^>]*)>([\\s\\S]*?)<\\/a>/gi;
+    let match;
+    while ((match = linkRe.exec(html))) {
+      const attrs = match[1] + ' ' + match[3];
+      const href = match[2].trim();
+      const label = animeGoText(match[4]) || (attrs.match(/aria-label\\s*=\\s*["']([^"']+)["']/i) || [])[1] || '';
+      if (!href || href.startsWith('#') || /^javascript:/i.test(href)) continue;
+      const absolute = animeGoAbsolute(href);
+      let parsed;
+      try { parsed = new URL(absolute); } catch { continue; }
+      if (parsed.origin !== new URL(animeGoBase).origin || parsed.pathname.replace(/\\/$/, '') === ('/' + releaseId + '.html')) continue;
+      const numericLabel = /^\\d+(?:\\.\\d+)?$/.test(label);
+      const episodeLike = /сер(?:ия|ии|ию|\.)|эпизод|episode|(?:^|\\/)ep(?:isode)?[-_/]?[0-9]+|(?:^|\\/)series?[-_/]?[0-9]+/i.test(label + ' ' + parsed.pathname);
+      if (!episodeLike && !numericLabel) continue;
+      if (found.has(absolute)) continue;
+      const numberMatch = (label + ' ' + parsed.pathname).match(/(?:сер(?:ия|ии|ию|\\.)?\\s*|эпизод\\s*|episode[-_ ]?|ep[-_ ]?)(\\d+(?:\\.\\d+)?)/i) || (numericLabel ? [null, label] : null);
+      found.set(absolute, {
+        url: absolute,
+        number: numberMatch ? numberMatch[1] : String(found.size + 1),
+        title: label && !numericLabel ? label.slice(0, 140) : ''
+      });
+    }
+    return [...found.values()].sort((a, b) => Number(a.number) - Number(b.number));
+  };
+  const animeGoDetailMatch=req.method==='GET' && url.pathname.match(/^\\/api\\/animego\\/release\\/(.+)$/);
   if(animeGoDetailMatch) {
     try {
-      const id=decodeURIComponent(animeGoDetailMatch[1]).replace(/^\/+|\/+$/g,'').slice(0,220);
+      const id=decodeURIComponent(animeGoDetailMatch[1]).replace(/^\\/+|\\/+$/g,'').slice(0,220);
       if(!/^[a-zA-Z0-9_-]+$/.test(id)) return json(400,{error:'Некорректный ID AnimeGO'});
       const html=await animeGoFetch('/'+id+'.html');
-      const titleMatch=html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
+      const titleMatch=html.match(/<h1\\b[^>]*>([\\s\\S]*?)<\\/h1>/i);
       const title=animeGoText(titleMatch?titleMatch[1]:id);
-      const descriptionMatch=html.match(/<div[^>]*class=["'][^"']*(?:description|full-text|text)[^"']*["'][^>]*>([\s\S]{30,3000}?)<\/div>/i);
+      const descriptionMatch=html.match(/<div[^>]*class=["'][^"']*(?:description|full-text|text)["'][^>]*>([\\s\\S]{30,3000}?)<\\/div>/i);
       const overview=descriptionMatch?animeGoText(descriptionMatch[1]).slice(0,1500):'';
-      const players=[];
-      const seen=new Set();
-      const iframeRe=/<iframe\b([^>]*)>/gi;
-      let m;
-      while((m=iframeRe.exec(html))) {
-        const attrs=m[1];
-        const src=(attrs.match(/(?:data-src|src)\s*=\s*["']([^"']+)["']/i)||[])[1];
-        if(!src) continue;
-        const playerUrl=animeGoAbsolute(src.startsWith('//')?'https:'+src:src);
-        if(!playerUrl || !/^https:\/\//i.test(playerUrl) || seen.has(playerUrl)) continue;
-        seen.add(playerUrl);
-        const label=(attrs.match(/title\s*=\s*["']([^"']+)["']/i)||[])[1]||('Плеер '+(players.length+1));
-        players.push({label:animeGoText(label),url:playerUrl,host:new URL(playerUrl).hostname});
-      }
-      return json(200,{id,title,overview,url:animeGoBase+'/'+id+'.html',players});
+      const players=animeGoExtractPlayers(html);
+      const episodes=animeGoExtractEpisodes(html,id);
+      const isOngoing=/статус\\s*:\\s*онгоинг|\\bongoing\\b|\\bонгоинг\\b/i.test(animeGoText(html).slice(0,10000));
+      return json(200,{id,title,overview,url:animeGoBase+'/'+id+'.html',players,episodes,isOngoing});
     } catch(error) {
       console.error('AnimeGO detail error:',error);
       return json(502,{error:'Не удалось загрузить страницу AnimeGO. '+String(error?.message||'')});
+    }
+  }
+  if(req.method==='GET' && url.pathname==='/api/animego/episode') {
+    try {
+      const rawUrl=String(url.searchParams.get('url')||'');
+      const episodeUrl=new URL(rawUrl);
+      if(episodeUrl.protocol!=='https:' || episodeUrl.origin!==new URL(animeGoBase).origin ||
+        !/^\\/[a-zA-Z0-9_\\-/]+(?:\\.html)?$/.test(episodeUrl.pathname)) {
+        return json(400,{error:'Некорректная ссылка серии AnimeGO'});
+      }
+      const html=await animeGoFetch(episodeUrl.pathname+episodeUrl.search);
+      const players=animeGoExtractPlayers(html);
+      return json(200,{players,url:episodeUrl.href});
+    } catch(error) {
+      console.error('AnimeGO episode error:',error);
+      return json(502,{error:'Не удалось загрузить плееры серии AnimeGO. '+String(error?.message||'')});
     }
   }
   // Jut.su public catalog metadata proxy. Playback remains on the official site;
