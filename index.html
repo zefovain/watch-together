@@ -140,11 +140,21 @@ async function openAnimeGoDetail(item){
     $('closeAnimeGoDetail').onclick=()=>panel.classList.add('hidden');
     panel.querySelectorAll('.animego-player').forEach(button=>button.onclick=()=>{
       const player=players[Number(button.dataset.index)];
-      const parsed=parseMedia(player.url||'');
-      if(!parsed){toast('Этот тип плеера пока не подключён к общему видеоплееру. Сейчас проверяем поддержку источников AnimeGO.');return}
+      let parsed=parseMedia(player.url||'');
+      if(!parsed){toast('Этот тип источника пока не поддерживается. Выбери другой плеер AnimeGO.');return}
       parsed.title=(data.title||item.title||'Аниме')+' — '+(player.label||'AnimeGO');
-      $('mediaUrl').value=player.url;
       if(!ws||ws.readyState!==WebSocket.OPEN){toast('Сначала войди в комнату');return}
+      if(parsed.kind==='kodik'){
+        button.disabled=true;button.textContent='Подключаем общий плеер…';
+        try{
+          const resolveResponse=await fetch(CATALOG_API+'/kodik/resolve?url='+encodeURIComponent(parsed.url));
+          const resolved=await resolveResponse.json();
+          if(!resolveResponse.ok)throw new Error(resolved.error||'Не удалось подключить Kodik');
+          parsed={kind:'direct',url:resolved.url,title:parsed.title+' · общий плеер'};
+        }catch(error){toast(error.message||'Не удалось получить видеопоток Kodik');return}
+        finally{button.disabled=false;button.textContent='Загрузить'}
+      }
+      $('mediaUrl').value=parsed.url;
       setMedia(parsed);
       $('player').scrollIntoView({behavior:'smooth',block:'center'});
     });
@@ -267,14 +277,14 @@ function loadHlsLibrary(){
   return hlsLibraryPromise;
 }
 function createDirect(url){
-  clearPlayer();$('mediaKind').textContent=/\.m3u8(\?|#|$)/i.test(url)?'AniLibria · HLS':'Видео';
+  clearPlayer();const isHls=/\.m3u8(\?|#|$)/i.test(url)||url.includes('/api/kodik/proxy');$('mediaKind').textContent=url.includes('/api/kodik/proxy')?'Kodik · общий плеер':isHls?'HLS-видео':'Видео';
   const v=document.createElement('video');v.id='video';v.controls=true;v.playsInline=true;v.preload='metadata';
   v.addEventListener('loadedmetadata',updateTime);
   ['play','pause','seeked'].forEach(e=>v.addEventListener(e,()=>{if(!applying)sendPlayback()}));
   v.addEventListener('timeupdate',updateTime);
   v.addEventListener('error',()=>{if($('video')===v)toast('Не удалось открыть видео. Проверьте доступность потока и подключение.')});
   $('player').append(v);
-  if(!/\.m3u8(\?|#|$)/i.test(url)){v.src=url;return}
+  if(!isHls){v.src=url;return}
   const nativeHls=!!v.canPlayType('application/vnd.apple.mpegurl');
   const preferNativeHls=/iPhone|iPad|iPod|Macintosh/i.test(navigator.userAgent)&&nativeHls;
   if(preferNativeHls){v.src=url;v.load();return}
