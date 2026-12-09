@@ -327,7 +327,25 @@ const server = http.createServer(async (req, res) => {
         'X-Requested-With':'XMLHttpRequest','Accept':'application/json, text/javascript, */*; q=0.01'
       },body:postData,signal:AbortSignal.timeout(15000)});
       if(!answer.ok)throw new Error('Kodik API ответил: HTTP '+answer.status);
-      const data=await answer.json();
+      const answerText = await answer.text();
+      let data;
+      try {
+        data = JSON.parse(answerText);
+      } catch (jsonError) {
+        const normalized = answerText.trim()
+          .replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":')
+          .replace(/'((?:\\.|[^'\\])*)'/g, (_match, value) =>
+            JSON.stringify(value.replace(/\\'/g, "'").replace(/\\\\/g, "\\"))
+          )
+          .replace(/,\s*([}\]])/g, '$1');
+        try {
+          data = JSON.parse(normalized);
+        } catch (normalizedError) {
+          throw new Error('Ответ API Kodik не является JSON: ' +
+            answerText.slice(0, 160).replace(/\s+/g, ' ') +
+            ' (' + normalizedError.message + ')');
+        }
+      }
       const variants=Object.entries(data?.links||{}).sort((a,b)=>Number(b[0])-Number(a[0]));
       let stream='';
       for(const [,items] of variants){
