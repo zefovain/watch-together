@@ -214,14 +214,14 @@ function loadHlsLibrary(){
   return hlsLibraryPromise;
 }
 function createDirect(url){
-  clearPlayer();$('mediaKind').textContent=/\\.m3u8(\\?|#|$)/i.test(url)?'AniLibria · HLS':'Видео';
+  clearPlayer();$('mediaKind').textContent=/\.m3u8(\?|#|$)/i.test(url)?'AniLibria · HLS':'Видео';
   const v=document.createElement('video');v.id='video';v.controls=true;v.playsInline=true;v.preload='metadata';
   v.addEventListener('loadedmetadata',updateTime);
   ['play','pause','seeked'].forEach(e=>v.addEventListener(e,()=>{if(!applying)sendPlayback()}));
   v.addEventListener('timeupdate',updateTime);
   v.addEventListener('error',()=>{if($('video')===v)toast('Не удалось открыть видео. Проверьте доступность потока и подключение.')});
   $('player').append(v);
-  if(!/\\.m3u8(\\?|#|$)/i.test(url)){v.src=url;return}
+  if(!/\.m3u8(\?|#|$)/i.test(url)){v.src=url;return}
   const nativeHls=!!v.canPlayType('application/vnd.apple.mpegurl');
   const preferNativeHls=/iPhone|iPad|iPod|Macintosh/i.test(navigator.userAgent)&&nativeHls;
   if(preferNativeHls){v.src=url;v.load();return}
