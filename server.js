@@ -576,20 +576,20 @@ const server = http.createServer(async (req, res) => {
           // Read the episode count only from Kodik's real episode selector.
           // Searching the whole HTML for "episode ... number" also catches
           // unrelated script/config values (for example 500), creating fake episodes.
-          const seriesBox=playerHtml.match(/<div\\b[^>]*class=["'][^"']*\\bserial-series-box\\b[^"']*["'][^>]*>([\\s\\S]*?)<\\/div>/i);
-          const selector=seriesBox&&seriesBox[1].match(/<select\\b[^>]*>([\\s\\S]*?)<\\/select>/i);
-          const optionMatches=selector?[...selector[1].matchAll(/<option\\b([^>]*)>([\\s\\S]*?)<\\/option>/gi)]:[];
+          const seriesBox=playerHtml.match(/<div\b[^>]*class=["'][^"']*\bserial-series-box\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+          const selector=seriesBox&&seriesBox[1].match(/<select\b[^>]*>([\s\S]*?)<\/select>/i);
+          const optionMatches=selector?[...selector[1].matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/gi)]:[];
           const episodeOptions=optionMatches.map((option,index)=>{
             const attrs=option[1]||'';
             const label=animeGoText(option[2]);
-            const value=(attrs.match(/\\bvalue\\s*=\\s*["']([^"']+)["']/i)||[])[1]||'';
-            const numberMatch=(value+' '+label).match(/(?:^|[^0-9])(\\d{1,4})(?:[^0-9]|$)/);
+            const value=(attrs.match(/\bvalue\s*=\s*["']([^"']+)["']/i)||[])[1]||'';
+            const numberMatch=(value+' '+label).match(/(?:^|[^0-9])(\d{1,4})(?:[^0-9]|$)/);
             return numberMatch?Number(numberMatch[1]):index+1;
           }).filter(number=>Number.isInteger(number)&&number>0);
           const episodeCount=episodeOptions.length;
           if(episodeCount>0&&episodeCount<=3000){
             const base=new URL(player.url);
-            const seasonMatch=playerHtml.match(/(?:season|сезон)[^0-9]{0,12}(\\d+)/i);
+            const seasonMatch=playerHtml.match(/(?:season|сезон)[^0-9]{0,12}(\d+)/i);
             const season=seasonMatch?Number(seasonMatch[1]):1;
             kodikEpisodes=episodeOptions.map((episodeNumber)=>{
               const episodeUrl=new URL(base.href);
