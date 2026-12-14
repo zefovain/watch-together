@@ -32,26 +32,23 @@ button,input{font:inherit}button{border:0;border-radius:12px;padding:11px 15px;c
 @media(max-width:700px){.wrap{padding:12px;gap:11px}.layout{grid-template-columns:1fr}.roomgrid{grid-template-columns:1fr 1fr}.roomgrid button{width:100%}.panel{padding:12px}.chatlog{height:170px}.brand h1{font-size:18px}.player{aspect-ratio:16/9}.playerbar button{flex:1}.playerbar .time{width:100%;text-align:right}}
 </style></head>
 <body><main class="wrap">
-<header class="top"><div class="brand"><div class="logo">✦</div><div><h1>WatchTogether</h1><p>Аниме, фильмы и вечера с друзьями</p></div></div><div class="status"><span class="dot" id="dot"></span><span id="status">Не подключено</span></div></header>
+<header class="top"><div class="brand"><div class="logo">✦</div><div><h1>WatchTogether</h1><p>Совместный просмотр аниме с друзьями</p></div></div><div class="status"><span class="dot" id="dot"></span><span id="status">Не подключено</span></div></header>
 <nav class="row" aria-label="Навигация" style="justify-content:flex-start">
   <button class="secondary small" id="goCatalog" type="button">Каталог</button>
 </nav>
 <section class="panel"><div class="section-title">Твоя комната <span class="pill" id="roomLabel">не выбрана</span></div><div class="roomgrid"><input id="nickname" maxlength="20" placeholder="Твоё имя"><input id="room" maxlength="30" placeholder="Код комнаты"><button id="join">Войти</button><button class="secondary" id="invite">Пригласить</button></div><p class="hint">Создай свой код или введи код друга. Отправь приглашение — и смотрите одно видео вместе.</p></section>
 <section class="panel" id="catalog">
-  <div class="section-title">Каталог <span class="pill">Аниме и фильмы</span></div>
+  <div class="section-title">Каталог <span class="pill">AniLibria · AnimeGO</span></div>
   <div class="catalog-tabs">
-    <button class="active" id="tabAnime" type="button">Аниме</button>
-    <button class="secondary" id="tabMovies" type="button">Фильмы</button>
-    <button class="secondary" id="tabAniLibria" type="button">AniLibria</button>
+    <button class="active" id="tabAniLibria" type="button">AniLibria</button>
     <button class="secondary" id="tabAnimeGo" type="button">AnimeGO</button>
   </div>
-  <div class="catalog-tools"><input id="catalogSearch" placeholder="Найти аниме или фильм…"><button id="catalogSearchBtn">Поиск</button></div>
+  <div class="catalog-tools"><input id="catalogSearch" placeholder="Найти аниме…"><button id="catalogSearchBtn">Поиск</button></div>
   <div class="row" style="margin:-3px 0 12px"><button class="secondary small" id="skipOngoing" type="button" aria-pressed="false">Пропустить онгоинг</button><span class="hint" style="margin:0">Скрывает аниме, которые ещё выходят</span></div>
   <div id="catalogGrid" class="catalog-grid"><div class="catalog-state">Загружаем каталог…</div></div>
   <section id="catalogDetail" class="catalog-detail hidden" aria-live="polite"></section>
   <div class="row" style="justify-content:center;margin-top:12px"><button class="secondary small" id="catalogMore" type="button">Показать ещё</button></div>
-  <p class="hint">Постеры и описания фильмов предоставляются TMDB. Аниме — Jikan / MyAnimeList. Каталог AnimeGO. Доступные источники видео проверяются отдельно; синхронизация работает только через общий видеоплеер WatchTogether.</p>
-  <p class="hint">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+  <p class="hint">Выбирай аниме в AniLibria или AnimeGO. Синхронизация воспроизведения зависит от поддержки источника видео.</p>
 </section>
 <div class="layout"><div class="maincol">
 <section class="panel"><div class="section-title">Сейчас смотрим <span class="pill" id="mediaKind">ожидание видео</span></div><div class="player-shell"><div class="player" id="player"><div class="placeholder"><div class="symbol">▶</div><b>Здесь будет ваш фильм</b><div class="hint">Вставьте ссылку ниже, чтобы начать просмотр</div></div></div><div class="playerbar"><button class="small" id="play">▶ Play</button><button class="small secondary" id="pause">Ⅱ Пауза</button><button class="small secondary" id="back">−10 сек</button><button class="small secondary" id="forward">+10 сек</button><button class="small secondary" id="fullscreen" type="button" aria-label="Полноэкранный режим">⛶ На весь экран</button><button class="small secondary" id="finishWatch" type="button">Завершить просмотр</button><span class="time" id="time">00:00 / 00:00</span></div><div style="padding:0 12px 10px;background:#171222"><input class="seek" id="seek" type="range" min="0" max="1000" value="0"></div></div>
@@ -67,12 +64,10 @@ const SERVER_URL = 'wss://watchtogether-0hhl.onrender.com';
 const APP_LINK = 'https://t.me/my_watch_together_bot/smotrim';
 const CATALOG_API = 'https://watchtogether-0hhl.onrender.com/api';
 const $ = id => document.getElementById(id);
-let catalogKind='anime', catalogPage=1, catalogBusy=false, catalogQuery='', skipOngoing=false, catalogRequestId=0;
+let catalogKind='anilibria', catalogPage=1, catalogBusy=false, catalogQuery='', skipOngoing=false, catalogRequestId=0;
 function catalogEscape(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
 function setCatalogTab(kind){
   catalogKind=kind;catalogPage=1;
-  $('tabAnime').classList.toggle('active',kind==='anime');$('tabAnime').classList.toggle('secondary',kind!=='anime');
-  $('tabMovies').classList.toggle('active',kind==='movies');$('tabMovies').classList.toggle('secondary',kind!=='movies');
   $('tabAniLibria').classList.toggle('active',kind==='anilibria');$('tabAniLibria').classList.toggle('secondary',kind!=='anilibria');
   $('tabAnimeGo').classList.toggle('active',kind==='animego');$('tabAnimeGo').classList.toggle('secondary',kind!=='animego');
   $('catalogGrid').innerHTML='<div class="catalog-state">Загружаем…</div>';
@@ -264,7 +259,7 @@ async function openAniLibriaDetail(item){
 }
 
 $('goCatalog').onclick=()=>{$('catalog').scrollIntoView({behavior:'smooth',block:'start'});};
-$('tabAnime').onclick=()=>setCatalogTab('anime');$('tabMovies').onclick=()=>setCatalogTab('movies');$('tabAniLibria').onclick=()=>setCatalogTab('anilibria');$('tabAnimeGo').onclick=()=>setCatalogTab('animego');
+$('tabAniLibria').onclick=()=>setCatalogTab('anilibria');$('tabAnimeGo').onclick=()=>setCatalogTab('animego');
 $('catalogSearchBtn').onclick=searchCatalog;
 $('skipOngoing').onclick=()=>{
   skipOngoing=!skipOngoing;
