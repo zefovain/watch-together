@@ -970,7 +970,7 @@ wss.on('connection', ws => {
       const media = mediaFrom(d.media);
       if (!media) return send(ws, 'error', { message: 'Неподдерживаемая ссылка. Используйте YouTube или прямую HTTPS-ссылку на видеофайл.' });
       room.media = media; room.playback = { time: Math.max(0, Math.min(Number(d.playback?.time) || 0, 60 * 60 * 24)), paused: true, updatedAt: Date.now() };
-      broadcast(room, 'media', { media, by: ws.name });
+      broadcast(room, 'media', { media, by: ws.name }, ws);
       broadcast(room, 'playback', room.playback);
     } else if (msg.type === 'playback') {
       const time = Math.max(0, Math.min(Number(d.time) || 0, 60 * 60 * 24));
