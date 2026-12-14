@@ -51,7 +51,7 @@ button,input{font:inherit}button{border:0;border-radius:12px;padding:11px 15px;c
   <p class="hint">Выбирай аниме в AniLibria или AnimeGO. Синхронизация воспроизведения зависит от поддержки источника видео.</p>
 </section>
 <div class="layout"><div class="maincol">
-<section class="panel"><div class="section-title">Сейчас смотрим <span class="pill" id="mediaKind">ожидание видео</span></div><div class="player-shell"><div class="player" id="player"><div class="placeholder"><div class="symbol">▶</div><b>Здесь будет ваш фильм</b><div class="hint">Вставьте ссылку ниже, чтобы начать просмотр</div></div></div><div class="playerbar"><button class="small" id="play">▶ Play</button><button class="small secondary" id="pause">Ⅱ Пауза</button><button class="small secondary" id="back">−10 сек</button><button class="small secondary" id="forward">+10 сек</button><button class="small secondary" id="fullscreen" type="button" aria-label="Полноэкранный режим">⛶ На весь экран</button><button class="small secondary" id="finishWatch" type="button">Завершить просмотр</button><span class="time" id="time">00:00 / 00:00</span></div><div style="padding:0 12px 10px;background:#171222"><input class="seek" id="seek" type="range" min="0" max="1000" value="0"></div></div>
+<section class="panel"><div class="section-title">Сейчас смотрим <span class="pill" id="mediaKind">ожидание видео</span></div><div class="player-shell"><div class="player" id="player"><div class="placeholder"><div class="symbol">▶</div><b>Здесь будет ваш фильм</b><div class="hint">Вставьте ссылку ниже, чтобы начать просмотр</div></div></div><div class="playerbar"><button class="small" id="play">▶ Play</button><button class="small secondary" id="pause">Ⅱ Пауза</button><button class="small secondary" id="back">−10 сек</button><button class="small secondary" id="forward">+10 сек</button><button class="small secondary hidden" id="nextEpisode" type="button">Следующая серия ▶</button><button class="small secondary" id="fullscreen" type="button" aria-label="Полноэкранный режим">⛶ На весь экран</button><button class="small secondary" id="finishWatch" type="button">Завершить просмотр</button><span class="time" id="time">00:00 / 00:00</span></div><div style="padding:0 12px 10px;background:#171222"><input class="seek" id="seek" type="range" min="0" max="1000" value="0"></div></div>
 <div class="media-input"><input id="mediaUrl" placeholder="Ссылка на YouTube или прямой MP4 / HLS"><button id="loadMedia">Загрузить</button></div><p class="hint">Работают YouTube, прямые MP4 / HLS и ссылки Kodik VideoHUB. Kodik подключается через общий видеоплеер WatchTogether с синхронизацией участников. Файл из памяти телефона виден только на этом устройстве — для общего просмотра нужна доступная всем ссылка.</p>
 </section>
 <section class="panel"><div class="section-title">Участники <span class="pill" id="memberCount">0</span></div><div class="members" id="members"><span class="muted">Пока никого нет</span></div></section>
@@ -101,6 +101,8 @@ async function loadCatalog(append=false){
   finally{if(requestId===catalogRequestId)catalogBusy=false}
 }
 function searchCatalog(){catalogQuery=$('catalogSearch').value.trim();catalogPage=1;loadCatalog(false)}
+let nextEpisodeAction=null;
+function setNextEpisodeAction(action){nextEpisodeAction=typeof action==='function'?action:null;$('nextEpisode').classList.toggle('hidden',!nextEpisodeAction);$('nextEpisode').disabled=false;$('nextEpisode').textContent='Следующая серия ▶'}
 async function openAnimeDetail(item){
   const panel=$('catalogDetail');
   panel.classList.remove('hidden');
@@ -182,14 +184,20 @@ async function openAnimeGoDetail(item){
       button.dataset.originalLabel='Смотреть';
       button.onclick=()=>playAnimeGoPlayer(players[Number(button.dataset.index)],animeTitle,button);
     });
-    panel.querySelectorAll('.animego-episode').forEach(button=>button.onclick=async()=>{
-      const episode=episodes[Number(button.dataset.index)];
-      button.disabled=true;button.textContent='Подключаем Kodik…';
+    let currentEpisodeIndex=-1;
+    const playAnimeGoEpisode=async(index,button=null)=>{
+      const episode=episodes[index];
+      if(!episode||!episode.kodikUrl)throw new Error('Для этой серии не найдена ссылка Kodik');
+      if(button){button.disabled=true;button.textContent='Подключаем Kodik…'}
       try{
-        if(!episode||!episode.kodikUrl)throw new Error('Для этой серии не найдена ссылка Kodik');
         await playAnimeGoPlayer({url:episode.kodikUrl,label:'Kodik'},animeTitle+' — серия '+episode.number,button);
-      }catch(error){toast(error.message||'Ошибка запуска серии')}
-      finally{button.disabled=false;button.textContent='Смотреть'}
+        currentEpisodeIndex=index;
+        setNextEpisodeAction(currentEpisodeIndex+1<episodes.length?()=>playAnimeGoEpisode(currentEpisodeIndex+1):null);
+      }finally{if(button){button.disabled=false;button.textContent='Смотреть'}}
+    };
+    panel.querySelectorAll('.animego-episode').forEach(button=>button.onclick=async()=>{
+      try{await playAnimeGoEpisode(Number(button.dataset.index),button)}
+      catch(error){toast(error.message||'Ошибка запуска серии')}
     });
   }catch(error){
     panel.innerHTML='<div class="catalog-state">'+catalogEscape(error.message||'Ошибка загрузки AnimeGO')+'</div><button class="secondary small" id="closeAnimeGoDetail" type="button">Закрыть</button>';
@@ -231,16 +239,26 @@ async function openAniLibriaDetail(item){
     const episodes=data.episodes||[];
     panel.innerHTML='<img src="'+catalogEscape(poster)+'" alt="" onerror="this.style.visibility=\'hidden\'"><div><h2>'+title+'</h2><p>'+catalogEscape(meta)+'</p><p>'+catalogEscape(data.overview||item.overview||'Описание отсутствует.')+'</p><button class="secondary small" id="closeAniLibriaDetail" type="button">Назад к каталогу</button></div><div class="episode-list"><b>Серии · озвучка AniLibria</b>'+(episodes.length?episodes.map(ep=>'<div class="episode-item"><span>Серия '+catalogEscape(ep.number)+(ep.title?' — '+catalogEscape(ep.title):'')+'</span><button class="small episode-play" type="button" data-episode="'+catalogEscape(ep.id)+'" data-number="'+catalogEscape(ep.number)+'">Смотреть</button></div>').join(''):'<p>Список серий пока недоступен.</p>')+'</div>';
     $('closeAniLibriaDetail').onclick=()=>{panel.classList.add('hidden');$('catalogGrid').scrollIntoView({behavior:'smooth',block:'start'})};
-    panel.querySelectorAll('.episode-play').forEach(button=>button.onclick=async()=>{
-      if(!isConnected())return toast('Сначала войди в комнату');
-      button.disabled=true;button.textContent='Загружаем…';
+    let currentEpisodeIndex=-1;
+    const playAniLibriaEpisode=async(index,button=null)=>{
+      const episode=episodes[index];
+      if(!episode)throw new Error('Следующая серия не найдена');
+      if(!isConnected())throw new Error('Сначала войди в комнату');
+      if(button){button.disabled=true;button.textContent='Загружаем…'}
       try{
-        const streamResponse=await fetch(CATALOG_API+'/anilibria/episode/'+encodeURIComponent(button.dataset.episode));
+        const streamResponse=await fetch(CATALOG_API+'/anilibria/episode/'+encodeURIComponent(episode.id));
         const stream=await streamResponse.json();
         if(!streamResponse.ok)throw new Error(stream.error||'Не удалось получить видео');
-        setMedia({kind:'direct',url:stream.url,title:title+' — серия '+button.dataset.number+' · AniLibria'});
+        setMedia({kind:'direct',url:stream.url,title:title+' — серия '+episode.number+' · AniLibria'});
+        currentEpisodeIndex=index;
+        setNextEpisodeAction(currentEpisodeIndex+1<episodes.length?()=>playAniLibriaEpisode(currentEpisodeIndex+1):null);
+      }finally{if(button){button.disabled=false;button.textContent='Смотреть'}}
+    };
+    panel.querySelectorAll('.episode-play').forEach(button=>button.onclick=async()=>{
+      try{
+        const index=episodes.findIndex(ep=>String(ep.id)===String(button.dataset.episode));
+        await playAniLibriaEpisode(index,button);
       }catch(error){toast(error.message||'Ошибка загрузки серии')}
-      finally{button.disabled=false;button.textContent='Смотреть'}
     });
   }catch(error){
     panel.innerHTML='<div class="catalog-state">'+catalogEscape(error.message||'Ошибка загрузки AniLibria')+'</div><button class="secondary small" id="closeAniLibriaDetail" type="button">Закрыть</button>';
@@ -415,6 +433,7 @@ $('finishWatch').onclick=()=>{
 $('send').onclick=sendChat;$('message').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat()});function sendChat(){const t=$('message').value.trim();if(!t)return;if(!isConnected())return toast('Нет подключения к комнате');send('chat',{text:t});$('message').value=''}
 async function enterFullscreen(){const target=$('player').querySelector('iframe,video')||$('player');try{if(target.requestFullscreen)await target.requestFullscreen();else if(target.webkitEnterFullscreen)target.webkitEnterFullscreen();else if($('player').webkitRequestFullscreen) $('player').webkitRequestFullscreen();else toast('Полноэкранный режим недоступен в этом окне Telegram. Открой приложение в браузере.')}catch(error){toast('Не удалось открыть полный экран: '+(error.message||'ограничение браузера'))}}
 $('fullscreen').onclick=enterFullscreen;
+$('nextEpisode').onclick=async()=>{if(!nextEpisodeAction)return;const action=nextEpisodeAction;$('nextEpisode').disabled=true;$('nextEpisode').textContent='Загружаем…';try{await action()}catch(error){toast(error.message||'Не удалось включить следующую серию')}finally{$('nextEpisode').disabled=false;if(nextEpisodeAction){$('nextEpisode').textContent='Следующая серия ▶'}else $('nextEpisode').classList.add('hidden')}};
 $('play').onclick=()=>{if(!media)return toast('Сначала загрузите видео');hideIOSPlayOverlay();if(media.kind==='youtube'&&player&&ytReady)player.playVideo();else if(media.kind==='kodik')toast('Нажмите Play в самом плеере Kodik');else $('video')?.play().then(()=>sendPlayback(false)).catch(()=>showIOSPlayOverlay())};$('pause').onclick=()=>{pauseAllLocal();sendPlayback(true)};$('back').onclick=()=>seekBy(-10);$('forward').onclick=()=>seekBy(10);function seekBy(delta){if(!media)return;const s=readPlayback();s.time=Math.max(0,s.time+delta);applyPlayback(s);send('playback',s)}
 $('seek').addEventListener('input',()=>{seekDragging=true});$('seek').addEventListener('change',()=>{seekDragging=false;if(!duration)return;const s=readPlayback();s.time=duration*Number($('seek').value)/1000;applyPlayback(s);send('playback',s)});
 setInterval(()=>{if(media)updateTime();if(isConnected())send('ping',{})},1000);
