@@ -573,13 +573,13 @@ const server = http.createServer(async (req, res) => {
           });
           if(!playerResponse.ok)continue;
           const playerHtml=await playerResponse.text();
-          const numbers=[...playerHtml.matchAll(/(?:^|[^0-9])(\\d{1,3})\\s*(?:серия|серии|эпизод|episode)\\b/gi)].map(match=>Number(match[1])).filter(number=>Number.isInteger(number)&&number>0);
-          const optionNumbers=[...playerHtml.matchAll(/(?:episode|seria|series)[^0-9]{0,20}(\\d{1,3})/gi)].map(match=>Number(match[1])).filter(number=>Number.isInteger(number)&&number>0);
+          const numbers=[...playerHtml.matchAll(/(?:^|[^0-9])(\d{1,3})\s*(?:серия|серии|эпизод|episode)\b/gi)].map(match=>Number(match[1])).filter(number=>Number.isInteger(number)&&number>0);
+          const optionNumbers=[...playerHtml.matchAll(/(?:episode|seria|series)[^0-9]{0,20}(\d{1,3})/gi)].map(match=>Number(match[1])).filter(number=>Number.isInteger(number)&&number>0);
           const maxEpisode=Math.max(0,...numbers,...optionNumbers);
           if(maxEpisode>0){
             const base=new URL(player.url);
             const pathParts=base.pathname.split('/').filter(Boolean);
-            const seasonMatch=playerHtml.match(/(?:season|сезон)[^0-9]{0,12}(\\d+)/i);
+            const seasonMatch=playerHtml.match(/(?:season|сезон)[^0-9]{0,12}(\d+)/i);
             const season=seasonMatch?Number(seasonMatch[1]):1;
             kodikEpisodes=Array.from({length:Math.min(maxEpisode,500)},(_,i)=>{
               const episodeNumber=i+1;
@@ -593,7 +593,7 @@ const server = http.createServer(async (req, res) => {
         }catch(error){console.warn('AnimeGO Kodik episode list error:',error);}
       }
       const episodes=kodikEpisodes.length?kodikEpisodes:animeGoExtractEpisodes(html,id).map(episode=>({...episode,kodikUrl:''}));
-      const isOngoing=/статус\\s*:\\s*онгоинг|\\bongoing\\b|\\bонгоинг\\b/i.test(animeGoText(html).slice(0,10000));
+      const isOngoing=/статус\s*:\s*онгоинг|\bongoing\b|\bонгоинг\b/i.test(animeGoText(html).slice(0,10000));
       return json(200,{id,title,overview,url:animeGoBase+'/'+id+'.html',players,episodes,isOngoing});
     } catch(error) {
       console.error('AnimeGO detail error:',error);
