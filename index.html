@@ -111,24 +111,42 @@ async function openAnimeDetail(item){
   panel.classList.remove('hidden');
   panel.innerHTML='<div class="catalog-state">Загружаем информацию и серии…</div>';
   panel.scrollIntoView({behavior:'smooth',block:'start'});
-  try{
-    const response=await fetch(CATALOG_API+'/anime/'+encodeURIComponent(item.id)+'/episodes?page=1');
-    const data=await response.json();
-    if(!response.ok)throw new Error(data.error||'Не удалось загрузить серии');
-    const episodes=data.results||[];
-    const poster=item.poster||'';
-    const title=catalogEscape(item.title||'Аниме');
-    const description=catalogEscape(item.overview||'Описание отсутствует.');
-    const meta=[item.year||'',item.rating?'★ '+Number(item.rating).toFixed(1):'',item.episodes?item.episodes+' сер.':''].filter(Boolean).join(' · ');
-    panel.innerHTML='<img src="'+catalogEscape(poster)+'" alt="" onerror="this.style.visibility=\'hidden\'"><div><h2>'+title+'</h2><p>'+catalogEscape(meta)+'</p><p>'+description+'</p><button class="secondary small" id="closeAnimeDetail" type="button">Назад к каталогу</button></div><div class="episode-list"><b>Список серий</b>'+(episodes.length?episodes.map(ep=>'<div class="episode-item"><span>Серия '+Number(ep.number||ep.id||0)+(ep.title?' — '+catalogEscape(ep.title):'')+(ep.filler?' · филлер':'')+(ep.recap?' · повтор':'')+'</span><span class="muted">'+(ep.aired?catalogEscape(String(ep.aired).slice(0,10)):'')+'</span></div>').join(''):'<p>Список серий пока недоступен для этого тайтла.</p>')+'</div>';
-    $('closeAnimeDetail').onclick=()=>{panel.classList.add('hidden');$('catalogGrid').scrollIntoView({behavior:'smooth',block:'start'})};
-  }catch(error){
-    panel.innerHTML='<div class="catalog-state">'+catalogEscape(error.message||'Ошибка загрузки серий')+'</div><button class="secondary small" id="closeAnimeDetail" type="button">Закрыть</button>';
-    $('closeAnimeDetail').onclick=()=>panel.classList.add('hidden');
-  }
+  let episodePage=1, totalPages=1, loading=false;
+  const title=catalogEscape(item.title||'Аниме');
+  const poster=item.poster||'';
+  const description=catalogEscape(item.overview||'Описание отсутствует.');
+  const meta=[item.year||'',item.rating?'★ '+Number(item.rating).toFixed(1):'',item.episodes?item.episodes+' сер.':''].filter(Boolean).join(' · ');
+  panel.innerHTML='<img src="'+catalogEscape(poster)+'" alt="" onerror="this.style.visibility=\'hidden\'"><div><h2>'+title+'</h2><p>'+catalogEscape(meta)+'</p><p>'+description+'</p><button class="secondary small" id="closeAnimeDetail" type="button">Назад к каталогу</button></div><div class="episode-list"><div class="row" style="justify-content:space-between"><b>Список серий</b><span class="muted" id="episodeCount">Загружаем…</span></div><input id="episodeSearch" inputmode="numeric" placeholder="Быстрый переход: номер серии"><div id="episodeRows"></div><button class="secondary small" id="episodeMore" type="button">Показать ещё серии</button></div>';
+  const rows=$('episodeRows'), more=$('episodeMore'), count=$('episodeCount');
+  $('closeAnimeDetail').onclick=()=>{panel.classList.add('hidden');$('catalogGrid').scrollIntoView({behavior:'smooth',block:'start'})};
+  const renderEpisodes=episodes=>{
+    if(!episodes.length&&episodePage===1)rows.innerHTML='<p class="muted">Список серий пока недоступен.</p>';
+    else rows.insertAdjacentHTML('beforeend',episodes.map(ep=>'<div class="episode-item" data-episode-number="'+Number(ep.number||ep.id||0)+'"><span>Серия '+Number(ep.number||ep.id||0)+(ep.title?' — '+catalogEscape(ep.title):'')+(ep.filler?' · филлер':'')+(ep.recap?' · повтор':'')+'</span><span class="muted">'+(ep.aired?catalogEscape(String(ep.aired).slice(0,10)):'')+'</span></div>').join(''));
+  };
+  const loadPage=async()=>{
+    if(loading||episodePage>totalPages)return;
+    loading=true;more.disabled=true;more.textContent='Загружаем…';
+    try{
+      const response=await fetch(CATALOG_API+'/anime/'+encodeURIComponent(item.id)+'/episodes?page='+episodePage,{cache:'no-store'});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось загрузить серии');
+      const episodes=data.results||[];
+      totalPages=Math.max(1,Number(data.total_pages)||1);
+      renderEpisodes(episodes);
+      count.textContent='Загружено '+rows.querySelectorAll('.episode-item').length+(item.episodes?' из '+item.episodes:'');
+      episodePage++;
+      more.classList.toggle('hidden',episodePage>totalPages||episodes.length===0);
+    }catch(error){toast(error.message||'Ошибка загрузки серий');more.classList.remove('hidden')}
+    finally{loading=false;more.disabled=false;more.textContent='Показать ещё серии'}
+  };
+  more.onclick=loadPage;
+  $('episodeSearch').addEventListener('input',()=>{
+    const number=Number($('episodeSearch').value);
+    if(!number)return;
+    const match=rows.querySelector('[data-episode-number="'+number+'"]');
+    if(match){match.scrollIntoView({behavior:'smooth',block:'center'});match.style.outline='2px solid var(--pink)';setTimeout(()=>match.style.outline='',1200)}
+  });
+  await loadPage();
 }
-
-
 async function playAnimeGoPlayer(player, animeTitle, button){
   let parsed=parseMedia(player.url||'');
   if(!parsed){toast('Этот тип источника пока не поддерживается. Выбери другой плеер AnimeGO.');return}
@@ -159,10 +177,10 @@ async function openAnimeGoDetail(item){
     const data=await response.json();
     if(!response.ok)throw new Error(data.error||'Не удалось загрузить страницу AnimeGO');
     const episodes=data.episodes||[];
-    const players=data.players||[];
+    const players=(data.players||[]).filter(p=>{try{const host=new URL(p.url).hostname.toLowerCase();return host==='kodikplayer.com'||host.endsWith('.kodikplayer.com')}catch{return false}});
     const animeTitle=data.title||item.title||'Аниме';
     const episodeHtml=episodes.length?episodes.map((ep,i)=>'<div class="episode-item"><span>Серия '+catalogEscape(ep.number||i+1)+(ep.title?' — '+catalogEscape(ep.title):'')+'</span><button class="small animego-episode" data-index="'+i+'" type="button">Выбрать</button></div><div class="episode-players hidden" id="animeGoEpisodePlayers'+i+'"></div>').join(''):'<p>Список серий не найден на странице AnimeGO. Ниже доступны найденные плееры релиза.</p>';
-    const playerHtml=players.length?players.map((p,i)=>'<div class="episode-item"><span>'+catalogEscape(p.label||('Плеер '+(i+1)))+' · '+catalogEscape(p.host||'внешний плеер')+'</span><button class="small animego-player" data-index="'+i+'" type="button">Смотреть</button></div>').join(''):'<p>Плееры на странице не найдены.</p>';
+    const playerHtml=players.length?players.map((p,i)=>'<div class="episode-item"><span>'+catalogEscape(p.label||('Плеер '+(i+1)))+' · '+catalogEscape(p.host||'внешний плеер')+'</span><button class="small animego-player" data-index="'+i+'" type="button">Смотреть</button></div>').join(''):'<p>Плеер Kodik на странице не найден.</p>';
     panel.innerHTML='<img src="'+catalogEscape(item.poster||'')+'" alt="" onerror="this.style.visibility=\'hidden\'"><div><h2>'+catalogEscape(animeTitle)+'</h2><p>'+catalogEscape(data.overview||'')+'</p><p>'+((data.isOngoing||item.isOngoing)?'<span class="pill">Онгоинг</span> ':'')+'Выбери серию, затем плеер. Совместное воспроизведение доступно для поддерживаемых источников.</p><button class="secondary small" id="closeAnimeGoDetail" type="button">Назад к каталогу</button></div><div class="episode-list"><b>Выбор серии AnimeGO</b>'+episodeHtml+'</div>'+(episodes.length?'':'<div class="episode-list"><b>Плееры релиза</b>'+playerHtml+'</div>');
     $('closeAnimeGoDetail').onclick=()=>panel.classList.add('hidden');
     panel.querySelectorAll('.animego-player').forEach(button=>{
@@ -177,8 +195,8 @@ async function openAnimeGoDetail(item){
         const episodeResponse=await fetch(CATALOG_API+'/animego/episode?url='+encodeURIComponent(episode.url));
         const episodeData=await episodeResponse.json();
         if(!episodeResponse.ok)throw new Error(episodeData.error||'Не удалось загрузить серию');
-        const episodePlayers=episodeData.players||[];
-        if(!episodePlayers.length)throw new Error('Для этой серии не найдены плееры');
+        const episodePlayers=(episodeData.players||[]).filter(p=>{try{const host=new URL(p.url).hostname.toLowerCase();return host==='kodikplayer.com'||host.endsWith('.kodikplayer.com')}catch{return false}});
+        if(!episodePlayers.length)throw new Error('Для этой серии не найден плеер Kodik');
         target.classList.remove('hidden');
         target.innerHTML=episodePlayers.map((p,i)=>'<div class="episode-item"><span>'+catalogEscape(p.label||('Плеер '+(i+1)))+' · '+catalogEscape(p.host||'внешний плеер')+'</span><button class="small animego-episode-player" data-index="'+i+'" type="button">Смотреть</button></div>').join('');
         target.querySelectorAll('.animego-episode-player').forEach(playerButton=>{
