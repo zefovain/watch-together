@@ -746,10 +746,10 @@ const server = http.createServer(async (req, res) => {
     try {
       const animeId = animeEpisodesMatch[1];
       const page = Math.max(1, Math.min(20000, Number(url.searchParams.get('page')) || 1));
-      const upstream = new URL('https://api.tenrai.org/v1/anime/' + animeId + '/episodes');
+      const upstream = new URL('https://api.jikan.moe/v4/anime/' + animeId + '/episodes');
       upstream.searchParams.set('page', String(page));
-      const response = await fetch(upstream, { signal: AbortSignal.timeout(12000) });
-      if (!response.ok) return json(502, { error: 'Не удалось загрузить список серий. Попробуйте позже.' });
+      const response = await fetch(upstream, { headers: { 'User-Agent': 'WatchTogether/1.0' }, signal: AbortSignal.timeout(12000) });
+      if (!response.ok) return json(502, { error: response.status === 429 ? 'Сервис списка серий временно ограничил запросы. Подожди несколько секунд и попробуй снова.' : 'Не удалось загрузить список серий. Попробуйте позже.' });
       const data = await response.json();
 
       // Resolve the MyAnimeList ID to the separate Shikimori ID first.
