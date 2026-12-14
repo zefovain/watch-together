@@ -876,14 +876,14 @@ function telegramUserIdFromInitData(initData) {
     return Number.isSafeInteger(Number(user?.id)) && Number(user.id) > 0 ? Number(user.id) : null;
   } catch { return null; }
 }
-async function sendTelegramMessage(chatId, text) {
+async function sendTelegramMessage(chatId, text, resumeData) {
   if (!BOT_TOKEN) throw new Error('На сервере Render не настроен BOT_TOKEN');
   const response = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       chat_id: chatId, text, disable_web_page_preview: true,
-      reply_markup: { inline_keyboard: [[{ text: '▶️ Продолжить просмотр', url: 'https://t.me/my_watch_together_bot/smotrim' }]] }
+      reply_markup: { inline_keyboard: [[{ text: '▶️ Продолжить просмотр', web_app: { url: 'https://zefovain.github.io/watch-together/?resume=' + Buffer.from(JSON.stringify(resumeData)).toString('base64url') } }]] }
     }),
     signal: AbortSignal.timeout(10000)
   });
@@ -987,7 +987,9 @@ wss.on('connection', ws => {
       const timestamp = hh ? [hh, String(mm).padStart(2, '0'), String(ss).padStart(2, '0')].join(':') : String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
       const messageText = '📺 Последний просмотр в WatchTogether\n\n' + title + '\nОстановились на: ' + timestamp + '\nКомната: ' + room.code;
       try {
-        await sendTelegramMessage(ws.telegramUserId, messageText);
+        const resumeMedia = room.media ? JSON.parse(JSON.stringify(room.media)) : null;
+        if (!resumeMedia) throw new Error('В комнате нет сохранённого источника видео');
+        await sendTelegramMessage(ws.telegramUserId, messageText, { media: resumeMedia, time, title, paused: true });
         send(ws, 'finish-result', { ok: true });
         broadcast(room, 'system', { text: ws.name + ' завершил(а) просмотр и отправил(а) итог в Telegram' });
       } catch (error) {
