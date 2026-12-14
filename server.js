@@ -576,15 +576,17 @@ const server = http.createServer(async (req, res) => {
           // Read the episode count only from Kodik's real episode selector.
           // Searching the whole HTML for "episode ... number" also catches
           // unrelated script/config values (for example 500), creating fake episodes.
-          const seriesBox=playerHtml.match(/<div\b[^>]*class=["'][^"']*\bserial-series-box\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
-          const selector=seriesBox&&seriesBox[1].match(/<select\b[^>]*>([\s\S]*?)<\/select>/i);
+          const seriesBoxStart=playerHtml.search(/<div\b[^>]*class=["'][^"']*\bserial-series-box\b/i);
+          const seriesBoxHtml=seriesBoxStart>=0?playerHtml.slice(seriesBoxStart,seriesBoxStart+50000):'';
+          const selector=seriesBoxHtml.match(/<select\b[^>]*>([\s\S]*?)<\/select>/i);
           const optionMatches=selector?[...selector[1].matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/gi)]:[];
           const episodeOptions=optionMatches.map((option,index)=>{
             const attrs=option[1]||'';
             const label=animeGoText(option[2]);
             const value=(attrs.match(/\bvalue\s*=\s*["']([^"']+)["']/i)||[])[1]||'';
-            const numberMatch=(value+' '+label).match(/(?:^|[^0-9])(\d{1,4})(?:[^0-9]|$)/);
-            return numberMatch?Number(numberMatch[1]):index+1;
+            const labelNumber=label.match(/(?:^|[^0-9])(\d{1,4})(?:[^0-9]|$)/);
+            const valueNumber=value.match(/^\d{1,4}$/);
+            return labelNumber?Number(labelNumber[1]):(valueNumber?Number(value):index+1);
           }).filter(number=>Number.isInteger(number)&&number>0);
           const episodeCount=episodeOptions.length;
           if(episodeCount>0&&episodeCount<=3000){
