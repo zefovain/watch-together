@@ -441,17 +441,21 @@ $('finishWatch').onclick=()=>{
 };
 
 $('send').onclick=sendChat;$('message').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat()});function sendChat(){const t=$('message').value.trim();if(!t)return;if(!isConnected())return toast('Нет подключения к комнате');send('chat',{text:t});$('message').value=''}
-let cssFullscreen=false;
+let cssFullscreen=false,telegramFullscreen=false;
+function closeCssFullscreen(){
+  cssFullscreen=false;
+  const shell=$('player').closest('.player-shell');
+  shell.classList.remove('css-fullscreen');document.body.classList.remove('fullscreen-open');
+  $('fullscreen').textContent='⛶ На весь экран';
+  try{if(screen.orientation?.unlock)screen.orientation.unlock()}catch{}
+}
 async function enterFullscreen(){
   const shell=$('player').closest('.player-shell');
   const target=$('player').querySelector('iframe,video');
-  if(cssFullscreen){
-    cssFullscreen=false;shell.classList.remove('css-fullscreen');document.body.classList.remove('fullscreen-open');
-    $('fullscreen').textContent='⛶ На весь экран';
-    try{if(screen.orientation?.unlock)screen.orientation.unlock()}catch{}
-    return;
-  }
+  if(cssFullscreen){closeCssFullscreen();return}
   try{
+    if(telegramFullscreen&&tg?.exitFullscreen){tg.exitFullscreen();telegramFullscreen=false;return}
+    if(tg?.requestFullscreen){tg.requestFullscreen();telegramFullscreen=true;return}
     if(target?.requestFullscreen){await target.requestFullscreen();return}
     if(target?.webkitEnterFullscreen&&target.tagName==='VIDEO'){target.webkitEnterFullscreen();return}
   }catch(error){console.warn('Native fullscreen unavailable:',error)}
@@ -459,8 +463,13 @@ async function enterFullscreen(){
   $('fullscreen').textContent='✕ Закрыть экран';
   try{if(screen.orientation?.lock)await screen.orientation.lock('landscape')}catch{}
 }
+tg?.onEvent?.('fullscreenChanged',()=>{
+  telegramFullscreen=!!tg.isFullscreen;
+  if(telegramFullscreen)$('fullscreen').textContent='✕ Закрыть экран';
+  else if(!cssFullscreen)$('fullscreen').textContent='⛶ На весь экран';
+});
 document.addEventListener('fullscreenchange',()=>{
-  if(!document.fullscreenElement&&cssFullscreen){cssFullscreen=false;$('player').closest('.player-shell').classList.remove('css-fullscreen');document.body.classList.remove('fullscreen-open');$('fullscreen').textContent='⛶ На весь экран'}
+  if(!document.fullscreenElement&&cssFullscreen)closeCssFullscreen();
 });
 $('fullscreen').onclick=enterFullscreen;
 $('nextEpisode').onclick=async()=>{if(!nextEpisodeAction)return;const action=nextEpisodeAction;$('nextEpisode').disabled=true;$('nextEpisode').textContent='Загружаем…';try{await action()}catch(error){toast(error.message||'Не удалось включить следующую серию')}finally{$('nextEpisode').disabled=false;if(nextEpisodeAction){$('nextEpisode').textContent='Следующая серия ▶'}else $('nextEpisode').classList.add('hidden')}};
