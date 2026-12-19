@@ -30,6 +30,16 @@ button,input{font:inherit}button{border:0;border-radius:12px;padding:11px 15px;c
 @media(max-width:420px){.catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 @media(max-width:700px){.wrap{padding:12px;gap:11px}.layout{grid-template-columns:1fr}.roomgrid{grid-template-columns:1fr 1fr}.roomgrid button{width:100%}.panel{padding:12px}.chatlog{height:170px}.brand h1{font-size:18px}.player{aspect-ratio:16/9}.playerbar button{flex:1}.playerbar .time{width:100%;text-align:right}}
+
+/* Fallback fullscreen for Android WebViews that do not support Fullscreen API */
+body.fullscreen-open{overflow:hidden!important}
+.player-shell.css-fullscreen{position:fixed!important;inset:0!important;z-index:99999!important;width:100vw!important;height:100dvh!important;max-width:none!important;border:0!important;border-radius:0!important;display:flex!important;flex-direction:column!important;background:#08070d!important}
+.player-shell.css-fullscreen .player{flex:1 1 auto!important;min-height:0!important;height:auto!important;aspect-ratio:auto!important}
+.player-shell.css-fullscreen .player video,.player-shell.css-fullscreen .player iframe{width:100%!important;height:100%!important;object-fit:contain!important}
+.player-shell.css-fullscreen .playerbar{flex:0 0 auto!important;padding:8px!important}
+.player-shell.css-fullscreen .playerbar #finishWatch,.player-shell.css-fullscreen .playerbar #nextEpisode{display:none!important}
+.player-shell.css-fullscreen #seek{margin:0!important}
+
 </style></head>
 <body><main class="wrap">
 <header class="top"><div class="brand"><div class="logo">✦</div><div><h1>WatchTogether</h1><p>Совместный просмотр аниме с друзьями</p></div></div><div class="status"><span class="dot" id="dot"></span><span id="status">Не подключено</span></div></header>
@@ -431,7 +441,27 @@ $('finishWatch').onclick=()=>{
 };
 
 $('send').onclick=sendChat;$('message').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat()});function sendChat(){const t=$('message').value.trim();if(!t)return;if(!isConnected())return toast('Нет подключения к комнате');send('chat',{text:t});$('message').value=''}
-async function enterFullscreen(){const target=$('player').querySelector('iframe,video')||$('player');try{if(target.requestFullscreen)await target.requestFullscreen();else if(target.webkitEnterFullscreen)target.webkitEnterFullscreen();else if($('player').webkitRequestFullscreen) $('player').webkitRequestFullscreen();else toast('Полноэкранный режим недоступен в этом окне Telegram. Открой приложение в браузере.')}catch(error){toast('Не удалось открыть полный экран: '+(error.message||'ограничение браузера'))}}
+let cssFullscreen=false;
+async function enterFullscreen(){
+  const shell=$('player').closest('.player-shell');
+  const target=$('player').querySelector('iframe,video');
+  if(cssFullscreen){
+    cssFullscreen=false;shell.classList.remove('css-fullscreen');document.body.classList.remove('fullscreen-open');
+    $('fullscreen').textContent='⛶ На весь экран';
+    try{if(screen.orientation?.unlock)screen.orientation.unlock()}catch{}
+    return;
+  }
+  try{
+    if(target?.requestFullscreen){await target.requestFullscreen();return}
+    if(target?.webkitEnterFullscreen&&target.tagName==='VIDEO'){target.webkitEnterFullscreen();return}
+  }catch(error){console.warn('Native fullscreen unavailable:',error)}
+  cssFullscreen=true;shell.classList.add('css-fullscreen');document.body.classList.add('fullscreen-open');
+  $('fullscreen').textContent='✕ Закрыть экран';
+  try{if(screen.orientation?.lock)await screen.orientation.lock('landscape')}catch{}
+}
+document.addEventListener('fullscreenchange',()=>{
+  if(!document.fullscreenElement&&cssFullscreen){cssFullscreen=false;$('player').closest('.player-shell').classList.remove('css-fullscreen');document.body.classList.remove('fullscreen-open');$('fullscreen').textContent='⛶ На весь экран'}
+});
 $('fullscreen').onclick=enterFullscreen;
 $('nextEpisode').onclick=async()=>{if(!nextEpisodeAction)return;const action=nextEpisodeAction;$('nextEpisode').disabled=true;$('nextEpisode').textContent='Загружаем…';try{await action()}catch(error){toast(error.message||'Не удалось включить следующую серию')}finally{$('nextEpisode').disabled=false;if(nextEpisodeAction){$('nextEpisode').textContent='Следующая серия ▶'}else $('nextEpisode').classList.add('hidden')}};
 $('play').onclick=()=>{if(!media)return toast('Сначала загрузите видео');hideIOSPlayOverlay();if(media.kind==='youtube'&&player&&ytReady)player.playVideo();else if(media.kind==='kodik')toast('Нажмите Play в самом плеере Kodik');else $('video')?.play().then(()=>sendPlayback(false)).catch(()=>showIOSPlayOverlay())};$('pause').onclick=()=>{pauseAllLocal();sendPlayback(true)};$('back').onclick=()=>seekBy(-10);$('forward').onclick=()=>seekBy(10);function seekBy(delta){if(!media)return;const s=readPlayback();s.time=Math.max(0,s.time+delta);applyPlayback(s);send('playback',s)}
