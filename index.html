@@ -31,9 +31,14 @@ button,input{font:inherit}button{border:0;border-radius:12px;padding:11px 15px;c
 
 @media(max-width:700px){.wrap{padding:12px;gap:11px}.layout{grid-template-columns:1fr}.roomgrid{grid-template-columns:1fr 1fr}.roomgrid button{width:100%}.panel{padding:12px}.chatlog{height:170px}.brand h1{font-size:18px}.player{aspect-ratio:16/9}.playerbar button{flex:1}.playerbar .time{width:100%;text-align:right}}
 
-/* Fallback fullscreen for Android WebViews that do not support Fullscreen API */
-body.fullscreen-open{overflow:hidden!important}
-.player-shell.css-fullscreen{position:fixed!important;inset:0!important;z-index:99999!important;width:100vw!important;height:100dvh!important;max-width:none!important;border:0!important;border-radius:0!important;display:flex!important;flex-direction:column!important;background:#08070d!important}
+/* Video-only fullscreen fallback for Android Telegram WebView */
+body.fullscreen-open{overflow:hidden!important;overscroll-behavior:none!important}
+.player-shell.css-fullscreen{position:fixed!important;inset:0!important;z-index:2147483647!important;width:100vw!important;height:100vh!important;height:100dvh!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;display:flex!important;flex-direction:column!important;background:#08070d!important;overflow:hidden!important}
+.player-shell.css-fullscreen .player{width:100%!important;height:auto!important;flex:1 1 auto!important;min-height:0!important;aspect-ratio:auto!important;display:flex!important;align-items:center!important;justify-content:center!important}
+.player-shell.css-fullscreen .player video,.player-shell.css-fullscreen .player iframe,.player-shell.css-fullscreen .player #yt-player{width:100%!important;height:100%!important;max-height:100%!important;aspect-ratio:auto!important;object-fit:contain!important}
+.player-shell.css-fullscreen .playerbar{flex:0 0 auto!important;padding:8px!important}
+@media (orientation:landscape){.player-shell.css-fullscreen .playerbar{max-height:72px!important}}
+
 .player-shell.css-fullscreen .player{flex:1 1 auto!important;min-height:0!important;height:auto!important;aspect-ratio:auto!important}
 .player-shell.css-fullscreen .player video,.player-shell.css-fullscreen .player iframe{width:100%!important;height:100%!important;object-fit:contain!important}
 .player-shell.css-fullscreen .playerbar{flex:0 0 auto!important;padding:8px!important}
@@ -448,25 +453,34 @@ function closeCssFullscreen(){
   shell.classList.remove('css-fullscreen');document.body.classList.remove('fullscreen-open');
   $('fullscreen').textContent='⛶ На весь экран';
   try{if(screen.orientation?.unlock)screen.orientation.unlock()}catch{}
+  if(telegramFullscreen&&tg?.exitFullscreen){try{tg.exitFullscreen()}catch{}}
+  telegramFullscreen=false;
 }
 async function enterFullscreen(){
   const shell=$('player').closest('.player-shell');
   const target=$('player').querySelector('iframe,video');
   if(cssFullscreen){closeCssFullscreen();return}
-  try{
-    if(telegramFullscreen&&tg?.exitFullscreen){tg.exitFullscreen();telegramFullscreen=false;return}
-    if(tg?.requestFullscreen){tg.requestFullscreen();telegramFullscreen=true;return}
-    if(target?.requestFullscreen){await target.requestFullscreen();return}
-    if(target?.webkitEnterFullscreen&&target.tagName==='VIDEO'){target.webkitEnterFullscreen();return}
-  }catch(error){console.warn('Native fullscreen unavailable:',error)}
-  cssFullscreen=true;shell.classList.add('css-fullscreen');document.body.classList.add('fullscreen-open');
+  // Telegram's API expands the Mini App viewport, not the video element.
+  // Pair it with the CSS overlay so the player itself fills that viewport.
+  if(tg?.requestFullscreen){
+    try{tg.requestFullscreen();telegramFullscreen=true}catch(error){console.warn('Telegram fullscreen unavailable:',error)}
+  }else{
+    try{
+      if(target?.requestFullscreen){await target.requestFullscreen();return}
+      if(target?.webkitEnterFullscreen&&target.tagName==='VIDEO'){target.webkitEnterFullscreen();return}
+    }catch(error){console.warn('Native fullscreen unavailable:',error)}
+  }
+  cssFullscreen=true;
+  shell.classList.add('css-fullscreen');document.body.classList.add('fullscreen-open');
   $('fullscreen').textContent='✕ Закрыть экран';
   try{if(screen.orientation?.lock)await screen.orientation.lock('landscape')}catch{}
 }
 tg?.onEvent?.('fullscreenChanged',()=>{
   telegramFullscreen=!!tg.isFullscreen;
-  if(telegramFullscreen)$('fullscreen').textContent='✕ Закрыть экран';
-  else if(!cssFullscreen)$('fullscreen').textContent='⛶ На весь экран';
+  if(!telegramFullscreen&&cssFullscreen){
+    // Keep CSS fullscreen active if Telegram changes its viewport state.
+    $('fullscreen').textContent='✕ Закрыть экран';
+  }
 });
 document.addEventListener('fullscreenchange',()=>{
   if(!document.fullscreenElement&&cssFullscreen)closeCssFullscreen();
